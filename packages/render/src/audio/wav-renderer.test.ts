@@ -18,7 +18,10 @@ function pianoScore(notation = 'mf c4/q e4/q g4/q c5/q', bpm = 120): Score {
 }
 
 describe('WavRenderer', () => {
-  const renderer = new WavRenderer();
+  // `null` exige el banco incorporado ignorando SINFO_SOUNDFONT. Sin eso,
+  // estas pruebas medirian una cosa u otra segun tenga o no un SoundFont
+  // instalado quien las ejecute.
+  const renderer = new WavRenderer(null);
 
   it('declara que solo cubre WAV', () => {
     expect(renderer.formats).toEqual(['wav']);

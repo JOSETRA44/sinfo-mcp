@@ -123,6 +123,22 @@ export class ScoreService {
     return { scoreId: score.id, source: path, ...summary };
   }
 
+  /** Que sabe leer esta instalacion, que le falta y como se arregla. */
+  async inputStatus() {
+    const loader = this.ports.loader;
+    if (!loader) {
+      return {
+        available: false,
+        reason: 'No hay ningun cargador montado: esta instalacion solo compone, no importa.',
+      };
+    }
+    return {
+      available: true,
+      capabilities: loader.capabilities,
+      ...((await loader.status?.()) ?? {}),
+    };
+  }
+
   /**
    * Vuelve a convertir la misma interpretacion con otros parametros.
    *

@@ -37,8 +37,19 @@ export class WavRenderer implements AudioRenderer {
   private readonly soundfontPath: string | undefined;
   private synth: Promise<SynthHandle> | null = null;
 
-  constructor(soundfontPath?: string) {
-    this.soundfontPath = soundfontPath ?? process.env['SINFO_SOUNDFONT'];
+  /**
+   * @param soundfontPath Ruta a un SoundFont. Omitir para tomar la de
+   *   `SINFO_SOUNDFONT`; pasar `null` para exigir el banco incorporado
+   *   IGNORANDO el entorno.
+   *
+   * La distincion entre omitir y `null` no es un capricho. Sin ella, el
+   * comportamiento del banco incorporado no se puede probar en una maquina que
+   * tenga un SoundFont configurado: el test pasaria o fallaria segun quien lo
+   * ejecute, que es lo mismo que no probar nada.
+   */
+  constructor(soundfontPath?: string | null) {
+    this.soundfontPath =
+      soundfontPath === null ? undefined : (soundfontPath ?? process.env['SINFO_SOUNDFONT']);
   }
 
   async render(score: Score, options: AudioRenderOptions = {}): Promise<RenderedArtifact> {

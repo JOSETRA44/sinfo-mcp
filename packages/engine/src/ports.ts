@@ -148,6 +148,19 @@ export interface LoadPerformanceOptions {
    * de raiz los errores de octava.
    */
   readonly instrumentId?: string | undefined;
+  /**
+   * Separar en pistas antes de transcribir.
+   *
+   * Es la diferencia entre una partitura legible y un amasijo. Transcribir una
+   * mezcla completa mete voz, bajo, teclado y bateria en una sola parte de
+   * cinco o seis voces que no representa a ningun instrumento. Separando
+   * primero, cada linea acaba en su parte, con su instrumento declarado y por
+   * tanto con su registro para corregir octavas.
+   *
+   * Cuesta tiempo: separar tarda del orden de la duracion de la obra. Se
+   * cachea por contenido, asi que solo la primera vez.
+   */
+  readonly separateStems?: boolean | undefined;
 }
 
 /**

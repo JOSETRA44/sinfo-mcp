@@ -22,7 +22,7 @@ import {
 } from '@sinfo/perform';
 import { type KeyEstimate, type WeightedPitch, estimateKey } from './key-estimate.js';
 import { type QuantizeOptions, type QuantizedNote, quantize } from './quantize.js';
-import { type RefineOptions, refineNotes } from './refine.js';
+import { type RefineOptions, isMonophonicInstrument, refineNotes } from './refine.js';
 import { spellPitch } from './spell.js';
 import { type NoteGroup, type SeparateOptions, separateVoices } from './voices.js';
 
@@ -200,7 +200,13 @@ export function performanceToScore(
       ? result.notes
       : result.notes.map((item) => ({ ...item, position: item.position.minus(offset) }));
 
-    const voices = separateVoices(shifted, options.separate);
+    // Un instrumento monofonico no puede repartirse en varias voces por mucho
+    // que la cuantizacion haya dejado solapes de un paso de rejilla.
+    const mono = isMonophonicInstrument(instrumentId);
+    const voices = separateVoices(mono ? singleLine(shifted) : shifted, {
+      ...(mono ? { maxVoices: 1 } : {}),
+      ...options.separate,
+    });
     voices.forEach((groups, index) => {
       const voice = part.ensureVoice(index === 0 ? 'v1' : `v${index + 1}`);
       fillVoice(voice, groups, timeline, key, track.isPercussion === true);
@@ -226,6 +232,46 @@ export function performanceToScore(
 }
 
 // --------------------------------------------------------------- interiores
+
+/**
+ * Deja una sola nota por instante, YA cuantizada.
+ *
+ * La monofonia se impone dos veces y no por descuido. La primera, sobre los
+ * tiempos medidos, quita los solapes reales. Pero al cuantizar se redondean
+ * ataques y finales, y dos notas que no se pisaban acaban compartiendo
+ * posicion o invadiendose un paso de rejilla. Aqui se resuelve lo que la
+ * rejilla creo.
+ *
+ * `separateVoices` no puede hacerlo por su cuenta: su regla es no perder
+ * nunca una nota, y abre voces antes que descartarlas. Es la regla correcta
+ * para un piano y la equivocada para una garganta, y solo aqui se sabe cual
+ * de los dos es.
+ */
+function singleLine(notes: readonly QuantizedNote[]): QuantizedNote[] {
+  const ordered = [...notes].sort(
+    (a, b) => a.position.compare(b.position) || b.velocity - a.velocity,
+  );
+
+  const kept: QuantizedNote[] = [];
+  for (const note of ordered) {
+    const previous = kept[kept.length - 1];
+    if (previous === undefined) {
+      kept.push(note);
+      continue;
+    }
+
+    // Misma posicion: es una sola nota mal resuelta, gana la mas fuerte, que
+    // el orden ya ha puesto delante.
+    if (previous.position.equals(note.position)) continue;
+
+    const end = previous.position.plus(previous.duration);
+    if (end.greaterThan(note.position)) {
+      kept[kept.length - 1] = { ...previous, duration: note.position.minus(previous.position) };
+    }
+    kept.push(note);
+  }
+  return kept;
+}
 
 /** Interfaz minima de `Voice` que hace falta aqui, para no importar la clase. */
 interface VoiceLike {
