@@ -24,3 +24,9 @@ out/
 .env.local
 *.log
 sinfo-out/
+
+# Python (sidecar)
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/

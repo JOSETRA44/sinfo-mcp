@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  // Comprueba los TIPOS de los tests, que `tsc --build` deja fuera porque no se
+  // publican. Vitest los ejecuta quitando los tipos sin mirarlos, asi que sin
+  // esto un test podia comprobar una propiedad que ya no existe y pasar igual.
+  //
+  // `customConditions: ["source"]` resuelve cada `@sinfo/*` a su `src`, igual
+  // que los alias de vitest.config.ts: no hace falta compilar antes.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "incremental": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "customConditions": ["source"]
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/test/**/*.ts",
+    "vitest.config.ts"
+  ]
+}

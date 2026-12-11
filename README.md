@@ -1,27 +1,56 @@
-# sinfo-mcp
+# sinfo-mcp: servidor MCP para componer música con IA
 
-Servidor MCP que permite a un agente de IA **componer música de verdad**: planear la forma, escribir las voces, verificar el resultado y exportarlo.
+**sinfo-mcp** es un servidor [MCP (Model Context Protocol)](https://modelcontextprotocol.io) que permite a un asistente de IA como Claude **componer, arreglar y orquestar música** y entregarla como partitura y audio: **MIDI**, **MusicXML** (para MuseScore y otros editores), partitura en **SVG** y **WAV**. También **importa archivos MIDI** y **transcribe audio a partitura**.
 
-A diferencia de los servidores MCP de MIDI existentes, que operan sobre fragmentos sueltos y a ciegas, aquí la partitura **vive en el servidor** entre llamadas y el agente puede **releer y verificar** lo que escribió. Eso es lo que hace posible pasar de ocho compases a una sinfonía.
+Está pensado para quien usa un agente de IA compatible con MCP (Claude Code, Claude Desktop u otro cliente) y quiere escribir música con él: estudiantes y aficionados que componen o armonizan, quien arregla una canción para otro conjunto, o quien necesita un MIDI o una partitura de partida. El agente planea la forma, escribe las voces, comprueba armonía, conducción de voces y rangos de cada instrumento, y exporta el resultado.
+
+La partitura **vive en el servidor** entre llamadas, así que el agente puede releer y corregir lo que escribió en vez de reenviar las notas cada vez.
+
+> **In English:** sinfo-mcp is an MCP server for AI-assisted music composition. An agent such as Claude can plan the form, write parts, check harmony, voice leading and instrument ranges, and export to MIDI, MusicXML, SVG sheet music and WAV audio. It can also import MIDI files and transcribe audio to notation. Written in TypeScript for Node.js; documentation is in Spanish.
+
+**Autor:** José Gabriel Huanaco Muñoz ([@JOSETRA44](https://github.com/JOSETRA44)). Licencia MIT.
+
+## Con qué trabaja
+
+- **Node.js ≥ 20.10** y TypeScript, con el SDK oficial de MCP.
+- **Verovio** (WebAssembly) para dibujar la partitura en SVG y **spessasynth_core** para sintetizar el WAV; ninguno necesita instalar nada nativo.
+- Un **SoundFont General MIDI** opcional para que el audio suene con instrumentos reales.
+- Un **sidecar de Python opcional** ([`sidecar/`](sidecar/README.md)) para transcribir audio polifónico, seguir el pulso y separar pistas con modelos abiertos (Basic Pitch, Beat This!, Demucs). Sin él, el servidor compone, importa MIDI y transcribe audio de una sola voz.
 
 ## Instalación
 
+El paquete todavía **no está publicado en npm**: se instala desde este repositorio.
+
 ```bash
-npm install
+git clone https://github.com/JOSETRA44/sinfo-mcp.git
+cd sinfo-mcp
+npm ci
 npm run build
 ```
 
-Registro en Claude Code:
+Registro en Claude Code (con la ruta absoluta de tu copia):
 
 ```bash
-claude mcp add sinfo -- node /ruta/a/sinfo-mcp/packages/mcp/dist/index.js
+claude mcp add sinfo -- node /ruta/a/sinfo-mcp/packages/mcp/dist/cli.js
 ```
 
-Los archivos exportados van a `./sinfo-out/<scoreId>/`. Se cambia con la variable `SINFO_OUT_DIR`.
+En otros clientes MCP, el servidor se lanza por stdio con el mismo comando: `node /ruta/a/sinfo-mcp/packages/mcp/dist/cli.js`. La ruta antigua `packages/mcp/dist/index.js` sigue funcionando.
+
+### Variables de entorno
+
+Todas son opcionales.
+
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `SINFO_OUT_DIR` | Carpeta de los archivos exportados (`<carpeta>/<scoreId>/`) | `./sinfo-out` |
+| `SINFO_SOUNDFONT` | Ruta a un SoundFont General MIDI (`.sf2`) para el WAV | banco incorporado de un solo sonido |
+| `SINFO_MIR` | Ruta al ejecutable del sidecar `sinfo-mir` | se busca en el `PATH` |
+| `SINFO_CACHE_DIR` | Caché de los análisis de audio | `~/.sinfo/cache` |
+| `SINFO_ALLOW_URL` | `1` permite importar audio desde una URL | desactivado |
 
 ### La skill
 
-El servidor expone treinta herramientas, pero el flujo correcto —planear la forma antes de escribir, verificar después de cada sección, apuntar las semillas para poder iterar— no se deduce de los esquemas. La skill se lo enseña al agente:
+El servidor expone 34 herramientas, pero el flujo correcto —planear la forma antes de escribir, verificar después de cada sección, apuntar las semillas para poder iterar— no se deduce de los esquemas. La skill se lo enseña al agente:
 
 ```bash
 npx skills add JOSETRA44/sinfo-mcp@sinfo-mcp
@@ -37,10 +66,15 @@ Para que el WAV suene de verdad hace falta un SoundFont General MIDI. Sin él se
 SINFO_SOUNDFONT=/ruta/a/GeneralUser.sf2
 ```
 
+### Importar MIDI y transcribir audio
+
+`import_midi` convierte un archivo `.mid` en una partitura editable: decide figuras, compás, alteraciones y voces, y avisa de lo que tuvo que suponer. `import_audio` hace lo mismo con una grabación. Sin el sidecar solo lee WAV y detecta una voz cada vez (voz, saxo, flauta, violín…); con el sidecar instalado lee también formatos comprimidos (mp3, flac, ogg, m4a, webm…), transcribe varias voces a la vez y puede separar la mezcla en pistas. `mir_status` dice qué puede hacer la instalación actual. Instalación del sidecar en [`sidecar/README.md`](sidecar/README.md).
+
 ## Flujo típico
 
 ```
 score_create          abre la obra y devuelve un scoreId
+import_midi           o parte de un MIDI que ya existe
 ensemble_add          monta un conjunto completo de una llamada
 plan_form             reparte el movimiento en secciones con su plan tonal
 motif_create          guarda una célula temática
@@ -93,11 +127,10 @@ hihat  x.x.x.x.x.x.x.x.
 
 ## Arquitectura
 
-Hexagonal, con la dirección de dependencias **verificada mecánicamente** en cada build (`npm run arch`).
+Hexagonal, con la dirección de dependencias **verificada mecánicamente** en cada build (`npm run arch`): las flechas solo apuntan hacia dentro.
 
 ```
-mcp  →  render  →  engine  →  core
- └────────┴──────────┘
+mcp  →  render / mir  →  engine  →  generate / transcribe  →  theory / perform  →  core
 ```
 
 | Paquete | Responsabilidad | Dependencias |
@@ -105,8 +138,11 @@ mcp  →  render  →  engine  →  core
 | `@sinfo/core` | Dominio: altura, duración, evento, voz, parte, movimiento, partitura, notación, división en compases | **ninguna** |
 | `@sinfo/theory` | Escalas, acordes, números romanos, cadencias, conducción de voces | core |
 | `@sinfo/generate` | Motivos, melodía por restricciones, contrapunto, orquestación, PRNG determinista | core, theory |
-| `@sinfo/engine` | Casos de uso, sesiones y puertos de salida | core, theory, generate |
-| `@sinfo/render` | Adaptadores de formato: MIDI, MusicXML, SVG y audio WAV | core, engine |
+| `@sinfo/perform` | Interpretación cruda: notas con tiempos en segundos, rejilla de pulso | core |
+| `@sinfo/transcribe` | De interpretación a notación: cuantización, ortografía de alteraciones, separación de voces | core, theory, perform |
+| `@sinfo/engine` | Casos de uso, sesiones y puertos de entrada y salida | core, theory, perform, transcribe, generate |
+| `@sinfo/render` | Adaptadores de salida: MIDI, MusicXML, SVG y audio WAV | core, theory, perform, generate, engine |
+| `@sinfo/mir` | Adaptadores de entrada: lectura de MIDI, audio y cliente del sidecar de Python | core, theory, perform, transcribe, generate, engine |
 | `sinfo-mcp` | Herramientas MCP y raíz de composición | todos |
 
 `@sinfo/theory` tampoco tiene dependencias externas. El plan preveía apoyarse en `tonal`, pero esa librería trabaja con cadenas de texto (`"C#4"`, `"Cmaj7"`) y aquí todo son objetos que conservan la ortografía: cada conversión de ida y vuelta es un sitio donde Do♯ puede volver como Re♭. Un acorde es una tónica más un patrón de intervalos — sale más corto construirlo que traducirlo.
@@ -124,10 +160,16 @@ Tres decisiones que sostienen el resto:
 ## Verificación
 
 ```bash
-npm run verify     # typecheck + tests + reglas de arquitectura
+npm run verify     # tipos (código y tests) + tests + reglas de arquitectura + prueba de humo
 ```
 
 Las reglas de `.dependency-cruiser.cjs` **fallan el build** si alguien invierte una dependencia o si `@sinfo/core` gana una dependencia externa. Están probadas inyectando violaciones deliberadas: una regla que nunca dispara no protege de nada.
+
+La prueba de humo (`npm run smoke`) arranca el servidor **compilado** por el mismo enlace que crea npm para el ejecutable, habla MCP con él como lo haría un cliente, escribe una partitura y comprueba que el MIDI exportado es válido.
+
+El sidecar de Python tiene sus propias pruebas: `python -m unittest discover -s sidecar/tests -v`.
+
+La integración continua (`.github/workflows/ci.yml`) ejecuta todo esto en cada push y pull request, en Node 20, 22 y 24 y en Python 3.10 y 3.13, y valida `server.json` contra el esquema del registro MCP.
 
 ## Armonía
 
@@ -157,7 +199,7 @@ El catálogo cubre **47 instrumentos** con rango, tesitura, transposición, tama
 
 `orchestrate` decide quién lleva la melodía, la armonía y el bajo, ajusta cada línea al registro cómodo **por octavas** (nunca por otro intervalo, que cambiaría la tonalidad) y aplica la transposición de cada instrumento. Comprueba el balance con el peso real de cada sección: una flauta contra tres trombones queda enterrada aunque las dos líneas estén bien escritas.
 
-`check_voice_leading` **detecta doblajes**. En un tutti, once instrumentos llevan la misma melodía en octavas: técnicamente son octavas paralelas y musicalmente son la práctica orquestal normal. Dos voces que mantienen unísono u octava en todo el pasaje se tratan como una sola línea. Sin eso, un movimiento sinfónico daba 1313 «errores» que enterraban los pocos reales; con eso, 162.
+`check_voice_leading` **detecta doblajes**. En un tutti, once instrumentos llevan la misma melodía en octavas: técnicamente son octavas paralelas y musicalmente son la práctica orquestal normal. Dos voces que mantienen unísono u octava en todo el pasaje se tratan como una sola línea. Sin eso, en un tutti los doblajes producían cientos de «errores» que enterraban los pocos reales.
 
 ## Ver y escuchar
 
@@ -179,14 +221,14 @@ Las proporciones de balanceo se guardan como **fracciones exactas**, no decimale
 
 ## Estado
 
-Funciona hoy: estructura de obra y movimientos, plan formal, conjuntos predefinidos, escritura en ambas notaciones, validación de compases, armonía funcional y análisis, conducción de voces con detección de doblajes, material temático y contrapunto reproducibles, orquestación con balance, comprobación de rangos con transposición, y exportación a **MIDI**, **MusicXML**, **SVG** y **WAV**.
+Funciona hoy: estructura de obra y movimientos, plan formal, conjuntos predefinidos, escritura en ambas notaciones, validación de compases, armonía funcional y análisis, conducción de voces con detección de doblajes, material temático y contrapunto reproducibles, orquestación con balance, comprobación de rangos con transposición, groove y humanización al exportar, importación de MIDI, transcripción de audio, y exportación a **MIDI**, **MusicXML**, **SVG** y **WAV**.
 
-Un primer movimiento sinfónico completo —30 partes, forma sonata de 160 compases, tema generado, orquestación tutti, verificación y doble exportación— se compone en **menos de medio segundo**.
+El MusicXML parte notas en las barras con ligaduras, escribe grupos irregulares con su corchete, declara la transposición de los instrumentos transpositores, usa `unpitched` en percusión y alinea todas las partes al mismo número de compases. Se ha comprobado abriéndolo en MuseScore.
 
-El MusicXML sale listo para MuseScore, Sibelius, Finale y Dorico: parte notas en las barras con ligaduras, escribe grupos irregulares con su corchete, declara la transposición de los instrumentos transpositores, usa `unpitched` en percusión y alinea todas las partes al mismo número de compases. Verificado abriéndolo en MuseScore.
+Previsto: exportación a LilyPond y ABC, y publicación en npm.
 
-Previsto: groove y humanización rítmica, y exportación a LilyPond y ABC.
+## Autor y licencia
 
-## Licencia
+Creado por **José Gabriel Huanaco Muñoz** ([@JOSETRA44](https://github.com/JOSETRA44)).
 
-MIT
+Licencia [MIT](LICENSE).

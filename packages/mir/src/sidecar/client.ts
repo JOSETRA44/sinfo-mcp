@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { SIDECAR_INSTALL } from './install.js';
 
 const run = promisify(execFile);
 
@@ -108,7 +109,7 @@ export class SidecarClient {
         'SIDECAR_MISSING',
         'El sidecar de analisis (sinfo-mir) no esta instalado, asi que no hay separacion de ' +
           'pistas, seguimiento de pulso ni transcripcion polifonica. Instalalo con ' +
-          "`uv tool install 'sinfo-mir[all]'`, o apunta la variable SINFO_MIR al ejecutable.",
+          `\`${SIDECAR_INSTALL}\`, o apunta la variable SINFO_MIR al ejecutable.`,
         { tried: resolution.tried },
       );
     }

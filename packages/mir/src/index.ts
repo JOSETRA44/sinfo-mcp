@@ -25,6 +25,7 @@ export type {
   SidecarOptions,
 } from './sidecar/client.js';
 export { SidecarClient, SidecarError } from './sidecar/client.js';
+export { SIDECAR_INSTALL, SIDECAR_SOURCE } from './sidecar/install.js';
 export type { CacheStats, StageCacheOptions } from './sidecar/cache.js';
 export { StageCache } from './sidecar/cache.js';
 export { decodeWav, WavDecodeError } from './audio/wav.js';

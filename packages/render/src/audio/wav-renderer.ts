@@ -35,7 +35,15 @@ export class WavRenderer implements AudioRenderer {
   readonly formats: readonly ExportFormat[] = ['wav'];
 
   private readonly soundfontPath: string | undefined;
-  private synth: Promise<SynthHandle> | null = null;
+  /** El banco se lee y se analiza una sola vez: un SoundFont real pesa 30-140 MB. */
+  private bank: Promise<LoadedBank> | null = null;
+  /**
+   * Un sintetizador POR frecuencia de muestreo. El procesador fija la
+   * frecuencia al construirse; reutilizar uno creado a 44100 Hz para escribir
+   * un WAV declarado a 22050 Hz hacia sonar la obra una octava mas grave y al
+   * doble de duracion.
+   */
+  private readonly synths = new Map<number, Promise<SynthHandle>>();
 
   /**
    * @param soundfontPath Ruta a un SoundFont. Omitir para tomar la de
@@ -99,7 +107,7 @@ export class WavRenderer implements AudioRenderer {
   }
 
   /**
-   * Carga el sintetizador una sola vez.
+   * Sintetizador listo para esta frecuencia de muestreo.
    *
    * Si no hay SoundFont configurado se usa el banco incorporado de la
    * libreria, que tiene UN solo sonido. No sirve para escuchar la obra, pero
@@ -107,32 +115,45 @@ export class WavRenderer implements AudioRenderer {
    * que el servidor falle por no tener un archivo de 140 MB instalado.
    */
   private async load(sampleRate: number): Promise<SynthHandle> {
-    this.synth ??= (async () => {
-      const { BasicSoundBank, SoundBankLoader, SpessaSynthProcessor } = await import(
-        'spessasynth_core'
-      );
+    let handle = this.synths.get(sampleRate);
+    if (handle === undefined) {
+      handle = (async () => {
+        const { SpessaSynthProcessor } = await import('spessasynth_core');
+        const { bank, soundfont } = await this.loadBank();
+        const synth = new SpessaSynthProcessor(sampleRate, { enableEventSystem: false });
+        synth.soundBankManager.addSoundBank(bank, 'main');
+        await synth.processorInitialized;
+        return { synth, soundfont, presets: bank.presets.length };
+      })();
+      this.synths.set(sampleRate, handle);
+    }
+    return handle;
+  }
+
+  private loadBank(): Promise<LoadedBank> {
+    this.bank ??= (async () => {
+      const { BasicSoundBank, SoundBankLoader } = await import('spessasynth_core');
 
       let data: ArrayBuffer;
-      let source: string;
+      let soundfont: string;
       if (this.soundfontPath !== undefined) {
         const file = await readFile(this.soundfontPath);
         data = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
-        source = this.soundfontPath;
+        soundfont = this.soundfontPath;
       } else {
         data = BasicSoundBank.getSampleSoundBankFile();
-        source = 'incorporado (1 sonido; define SINFO_SOUNDFONT para oir la obra)';
+        soundfont = 'incorporado (1 sonido; define SINFO_SOUNDFONT para oir la obra)';
       }
 
-      const bank = SoundBankLoader.fromArrayBuffer(data);
-      const synth = new SpessaSynthProcessor(sampleRate, { enableEventSystem: false });
-      synth.soundBankManager.addSoundBank(bank, 'main');
-      await synth.processorInitialized;
-
-      return { synth, soundfont: source, presets: bank.presets.length };
+      return { bank: SoundBankLoader.fromArrayBuffer(data), soundfont };
     })();
-
-    return this.synth;
+    return this.bank;
   }
+}
+
+interface LoadedBank {
+  readonly bank: import('spessasynth_core').BasicSoundBank;
+  readonly soundfont: string;
 }
 
 interface SynthHandle {

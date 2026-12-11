@@ -12,16 +12,20 @@ Un proceso por etapa, sin estado. Un modelo que se cae no arrastra al servidor, 
 
 ## Instalación
 
+Todavía no está publicado en PyPI: se instala desde este repositorio. No instales un paquete `sinfo-mir` que aparezca en PyPI; no es este.
+
 ```bash
-uv tool install 'sinfo-mir[all]'
+uv tool install 'sinfo-mir[all] @ git+https://github.com/JOSETRA44/sinfo-mcp#subdirectory=sidecar'
 ```
 
 O solo lo que necesites, que es bastante más ligero:
 
 ```bash
-uv tool install 'sinfo-mir[notes]'      # transcripción polifónica
-uv tool install 'sinfo-mir[beats]'      # pulso y compás
-uv tool install 'sinfo-mir[separate]'   # separación en pistas
+SRC='git+https://github.com/JOSETRA44/sinfo-mcp#subdirectory=sidecar'
+uv tool install "sinfo-mir[decode] @ $SRC"     # leer mp3, flac, ogg, m4a, webm…
+uv tool install "sinfo-mir[notes] @ $SRC"      # transcripción polifónica (incluye decode)
+uv tool install "sinfo-mir[beats] @ $SRC"      # pulso y compás
+uv tool install "sinfo-mir[separate] @ $SRC"   # separación en pistas
 ```
 
 El servidor lo busca en el `PATH` como `sinfo-mir`, o donde apunte la variable `SINFO_MIR`.
@@ -56,3 +60,11 @@ Todo sale por la salida estándar como JSON, con `ok: true` y el resultado, o `o
 Demucs separa en cuatro o seis pistas (voz, batería, bajo, resto; con el modelo de seis también guitarra y piano). **Eso no es separación por instrumento**: un saxo, una trompeta y unas cuerdas caen todos juntos en «resto». Aislar el saxo de una big band no lo hace ningún modelo público hoy.
 
 Distinguir timbres parecidos en polifonía sigue siendo un problema abierto, señalado por su nombre en los resultados del AMT Challenge 2025. Por eso el diseño pregunta el instrumento en vez de adivinarlo: es lo mismo que hacen los transcriptores comerciales.
+
+## Pruebas
+
+Solo biblioteca estándar; la prueba de decodificación real se ejecuta si está instalado el extra `decode`:
+
+```bash
+python -m unittest discover -s sidecar/tests -v    # desde la raíz del repositorio
+```

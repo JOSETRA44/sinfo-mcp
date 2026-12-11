@@ -44,8 +44,8 @@ export class FileLoader implements PerformanceLoader {
       throw new ApplicationError(
         'FORMAT_UNAVAILABLE',
         `No hay ningun lector para "${basename(path)}" (${extname(path) || 'sin extension'}). ` +
-          'Se leen archivos MIDI (.mid, .midi) y audio WAV sin comprimir (.wav). Los formatos ' +
-          'comprimidos hay que convertirlos antes.',
+          'Se leen archivos MIDI (.mid, .midi) y audio WAV (.wav); los formatos de audio ' +
+          'comprimidos (mp3, flac, ogg, m4a...) necesitan el sidecar sinfo-mir.',
         { path, capabilities: this.capabilities },
       );
     }

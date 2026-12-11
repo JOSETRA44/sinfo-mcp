@@ -21,6 +21,7 @@ import {
 import { StageCache } from '../sidecar/cache.js';
 import { SidecarClient } from '../sidecar/client.js';
 import { fetchAudio, looksLikeUrl, urlIngestEnabled } from './url.js';
+import { SIDECAR_INSTALL } from '../sidecar/install.js';
 import { decodeWav } from './wav.js';
 import { segmentNotes } from './segment.js';
 import { detectPitch } from './yin.js';
@@ -143,7 +144,7 @@ export class AudioFileLoader implements PerformanceLoader {
         info === null
           ? {
               installed: false,
-              install: "uv tool install 'sinfo-mir[all]'",
+              install: SIDECAR_INSTALL,
               note: 'Aporta transcripcion polifonica, seguimiento de pulso y separacion de pistas.',
             }
           : {
@@ -191,7 +192,7 @@ export class AudioFileLoader implements PerformanceLoader {
       throw new ApplicationError(
         'FORMAT_UNAVAILABLE',
         `"${basename(path)}" esta comprimido y hace falta el sidecar para decodificarlo. ` +
-          "Instalalo con `uv tool install 'sinfo-mir[all]'`, o convierte el archivo a WAV.",
+          `Instalalo con \`${SIDECAR_INSTALL}\`, o convierte el archivo a WAV.`,
         { path, extension },
       );
     }

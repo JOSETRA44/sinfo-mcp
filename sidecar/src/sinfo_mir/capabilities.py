@@ -20,6 +20,11 @@ from typing import Any
 
 VERSION = "0.1.0"
 
+# De donde se instala el sidecar: ESTE repositorio. El paquete no esta en PyPI,
+# y con el nombre suelto `uv` lo buscaria alli, donde cualquiera podria
+# registrarlo. Mantener igual que SIDECAR_SOURCE en packages/mir/src/sidecar/install.ts.
+SOURCE = "git+https://github.com/JOSETRA44/sinfo-mcp#subdirectory=sidecar"
+
 
 @dataclass(frozen=True)
 class Capability:
@@ -56,7 +61,7 @@ def _capability(name: str, modules: dict[str, str], extra: str) -> Capability:
         name=name,
         available=False,
         reason=f"faltan los paquetes: {', '.join(missing)}",
-        install=f"uv pip install 'sinfo-mir[{extra}]'",
+        install=f"uv pip install 'sinfo-mir[{extra}] @ {SOURCE}'",
     )
 
 
@@ -73,7 +78,7 @@ def describe() -> dict[str, Any]:
             _capability(
                 "decode",
                 {"soundfile": "soundfile", "numpy": "numpy"},
-                "notes",
+                "decode",
             ).to_dict(),
             _capability(
                 "beats",

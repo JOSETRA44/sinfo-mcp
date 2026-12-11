@@ -147,7 +147,7 @@ describe('flujo de composicion completo', () => {
       instruments: ['drums'],
     });
 
-    const written = await call<{ eventsWritten: number }>('part_write', {
+    const written = await call<{ eventsWritten: number; durationWritten: string }>('part_write', {
       scoreId,
       partId: 'drums',
       notation: `
@@ -157,7 +157,8 @@ describe('flujo de composicion completo', () => {
       `,
     });
     expect(written.eventsWritten).toBeGreaterThan(0);
-    expect(written.durationWritten ?? '1/1').toBeDefined();
+    // Dieciseis pasos de semicorchea: un compas de 4/4 exacto.
+    expect(written.durationWritten).toBe('1/1');
   });
 
   it('mantiene la partitura entre llamadas sin reenviarla', async () => {
@@ -538,7 +539,10 @@ describe('forma y conjunto', () => {
 
   it('acepta una forma a medida', async () => {
     const { scoreId } = await call<{ scoreId: string }>('score_create', { title: 'A medida' });
-    const plan = await call<{ sections: { name: string; measures: number }[] }>('plan_form', {
+    const plan = await call<{
+      sections: { name: string; measures: number }[];
+      totalMeasures: number;
+    }>('plan_form', {
       scoreId,
       sections: [
         { name: 'Intro', role: 'introduccion', measures: 4 },

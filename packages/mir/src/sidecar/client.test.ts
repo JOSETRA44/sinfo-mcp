@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SidecarClient, SidecarError } from './client.js';
+import { SIDECAR_SOURCE } from './install.js';
 
 /**
  * Pruebas contra el sidecar de Python DE VERDAD, no contra un simulacro.
@@ -17,9 +20,13 @@ import { SidecarClient, SidecarError } from './client.js';
 
 const SIDECAR_SRC = join(process.cwd(), 'sidecar', 'src');
 
+// `python3` es el nombre estandar en Linux y macOS (PEP 394); con `python` a
+// secas estas pruebas se saltaban en silencio en las maquinas que no lo tienen.
+const PYTHON = process.env['PYTHON'] ?? (process.platform === 'win32' ? 'python' : 'python3');
+
 const local = (): SidecarClient =>
   new SidecarClient({
-    command: 'python',
+    command: PYTHON,
     prefixArgs: ['-m', 'sinfo_mir.cli'],
     env: { PYTHONPATH: SIDECAR_SRC },
   });
@@ -46,6 +53,8 @@ describe.skipIf(!hasPython)('SidecarClient contra el sidecar real', () => {
     for (const capability of info?.capabilities ?? []) {
       if (!capability.available) {
         expect(capability.install).toMatch(/uv pip install/);
+        // Desde este repositorio, nunca por el nombre suelto en PyPI.
+        expect(capability.install).toContain(`@ ${SIDECAR_SOURCE}`);
         expect(capability.reason).toBeTruthy();
       }
     }
@@ -96,5 +105,15 @@ describe('SidecarClient cuando no hay sidecar', () => {
     await expect(absent().invoke(['describe'])).rejects.toMatchObject({
       code: 'SIDECAR_MISSING',
     });
+  });
+});
+
+describe('origen de instalacion del sidecar', () => {
+  it('el lado Python recomienda instalar desde el mismo sitio que el lado TypeScript', () => {
+    const python = readFileSync(
+      fileURLToPath(new URL('../../../../sidecar/src/sinfo_mir/capabilities.py', import.meta.url)),
+      'utf8',
+    );
+    expect(python).toContain(`SOURCE = "${SIDECAR_SOURCE}"`);
   });
 });

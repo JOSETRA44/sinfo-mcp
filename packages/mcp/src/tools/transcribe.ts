@@ -122,17 +122,22 @@ export const importAudio = defineTool({
   name: 'import_audio',
   title: 'Transcribir un archivo de audio a partitura',
   description:
-    'Escucha un WAV y saca las notas, devolviendo un scoreId como cualquier otra partitura.\n\n' +
-    'IMPORTANTE, porque cambia por completo cuando sirve: es MONOFONICO. Detecta una altura ' +
-    'por instante, asi que funciona bien con una linea sola —voz, saxo, flauta, violin, bajo, ' +
-    'silbido— y NO con acordes de piano, guitarra rasgueada ni mezclas completas. Ante un ' +
-    'acorde devuelve una sola nota. Si el usuario trae una cancion entera, dilo antes de ' +
-    'gastar la llamada.\n\n' +
+    'Escucha un archivo de audio y saca las notas, devolviendo un scoreId como cualquier ' +
+    'otra partitura.\n\n' +
+    'IMPORTANTE, porque cambia por completo cuando sirve: lo que puede hacer depende del ' +
+    'sidecar de Python (sinfo-mir). Consulta mir_status antes de prometer nada.\n' +
+    '- Sin sidecar es MONOFONICO: detecta una altura por instante, asi que funciona con una ' +
+    'linea sola —voz, saxo, flauta, violin, bajo, silbido— y NO con acordes de piano, guitarra ' +
+    'rasgueada ni mezclas completas. Ante un acorde devuelve una sola nota. Si el usuario trae ' +
+    'una cancion entera, dilo antes de gastar la llamada.\n' +
+    '- Con la etapa notes del sidecar la transcripcion es polifonica, y con separateStems ' +
+    'separa antes la mezcla en pistas.\n\n' +
     'Pasa SIEMPRE el tempo si lo sabes: el audio no trae mapa de tempo y sin el hay que ' +
     'suponer 120, lo que descuadra el ritmo entero. Pasa tambien instrumentId cuando lo ' +
     'conozcas: acota el registro de busqueda y elimina errores de octava.\n\n' +
-    'Solo WAV sin comprimir. MP3 y OGG necesitan un decodificador nativo que este servidor ' +
-    'evita a proposito; hay que convertirlos antes.',
+    'Formatos: WAV se lee siempre. Los comprimidos (mp3, flac, ogg, m4a, webm...) los ' +
+    'decodifica la etapa decode del sidecar; sin ella hay que convertirlos antes a WAV, y el ' +
+    'error lo explica.',
   inputSchema: {
     path: z
       .string()

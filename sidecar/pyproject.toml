@@ -22,20 +22,28 @@ beats = ["beat-this @ git+https://github.com/CPJKU/beat_this.git", "torch>=2.0",
 # practica para 4 y 6 pistas.
 separate = ["demucs>=4.0", "torch>=2.0", "soundfile>=0.12"]
 
+# Decodificacion de audio comprimido a WAV (etapa `decode`). soundfile cubre
+# mp3, flac y ogg; PyAV cubre lo que libsndfile no entiende (m4a, webm, aac...)
+# y trae FFmpeg dentro de la rueda, sin dependencias del sistema. `decode.py`
+# importa `av` como respaldo: sin declararlo aqui, ningun extra lo instalaba y
+# un .m4a fallaba con ModuleNotFoundError aunque `describe` dijera que decode
+# estaba disponible.
+decode = ["soundfile>=0.12", "numpy>=1.24", "av>=12"]
+
 # Transcripcion polifonica y multi-instrumento.
 #
 # `setuptools` va explicito porque basic-pitch todavia importa `pkg_resources`,
 # que sale de ahi. Hasta Python 3.11 se colaba solo en cualquier entorno; desde
 # 3.12 ya no viene de serie, asi que sin declararlo la instalacion parece
 # correcta y revienta al primer uso con un ModuleNotFoundError desconcertante.
-notes = ["basic-pitch>=0.4", "soundfile>=0.12", "setuptools>=68,<81"]
+notes = ["sinfo-mir[decode]", "basic-pitch>=0.4", "soundfile>=0.12", "setuptools>=68,<81"]
 
 # Descarga de audio desde una URL. Va en su propio extra a proposito: es la
 # unica capacidad con implicaciones legales, y no debe entrar de rebote al
 # instalar las demas.
 fetch = ["yt-dlp>=2024.1"]
 
-all = ["sinfo-mir[beats,separate,notes]"]
+all = ["sinfo-mir[decode,beats,separate,notes]"]
 
 [project.scripts]
 sinfo-mir = "sinfo_mir.cli:main"
