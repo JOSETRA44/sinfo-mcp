@@ -30,7 +30,8 @@ describe('evaluateNotes', () => {
   it('penaliza las notas de mas', () => {
     const noisy = [...REFERENCE, note(0.25, 70), note(0.75, 71)];
     const result = evaluateNotes(REFERENCE, noisy);
-    expect(result.recall).toBeUndefined();
+    // Las cifras van agrupadas en `notes` y `onsets`; no hay una suelta.
+    expect('recall' in result).toBe(false);
     expect(result.notes.recall).toBe(1);
     expect(result.notes.precision).toBeCloseTo(4 / 6, 10);
     expect(result.spurious).toBe(2);

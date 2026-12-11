@@ -1,6 +1,6 @@
 ---
 name: sinfo-mcp
-description: Compone música real con el servidor MCP sinfo — sinfonías, canciones, corales, beats — planeando la forma, escribiendo las voces, verificando armonía y conducción de voces, y exportando a MIDI, MusicXML, partitura SVG y audio WAV. Úsala SIEMPRE que aparezcan las herramientas `score_create`, `part_write`, `melody_generate`, `orchestrate` o `harmony_progression`, y también cuando el usuario pida componer, arreglar, armonizar, orquestar, escribir una melodía, hacer un beat, generar un MIDI o una partitura, aunque no mencione "sinfo" ni "MCP". Es imprescindible para no malgastar llamadas: el flujo correcto, la notación SinfoScript y el bucle de verificación no son evidentes desde los esquemas de las herramientas.
+description: Compone y transcribe música real con el servidor MCP sinfo — sinfonías, canciones, corales, beats — planeando la forma, escribiendo las voces, verificando armonía y conducción de voces, e importando archivos MIDI existentes como partitura editable. Exporta a MIDI, MusicXML, partitura SVG y audio WAV. Úsala SIEMPRE que aparezcan las herramientas `score_create`, `part_write`, `melody_generate`, `orchestrate`, `harmony_progression` o `import_midi`, y también cuando el usuario pida componer, arreglar, armonizar, orquestar, escribir una melodía, hacer un beat, generar un MIDI o una partitura, o convertir un MIDI en partitura, aunque no mencione "sinfo" ni "MCP". Es imprescindible para no malgastar llamadas: el flujo correcto, la notación SinfoScript y el bucle de verificación no son evidentes desde los esquemas de las herramientas.
 ---
 
 # Componer con sinfo-mcp
@@ -25,6 +25,72 @@ Componer de arriba abajo, como un compositor. Saltarse niveles produce música q
 ```
 
 **Los pasos 3 y 7 son los que más se olvidan y más valen.** Sin plan formal, a los cuarenta compases no sabes dónde estás. Sin verificación, entregas errores que no puedes ver leyendo tu propia salida.
+
+## Partir de un MIDI que ya existe
+
+`import_midi path:"..."` lee un archivo del disco y devuelve un `scoreId` **normal**. A partir de ahí todo lo demás funciona igual: analizarle la armonía, comprobar rangos, reorquestarlo para otro conjunto, exportarlo. Es la otra forma de empezar una obra.
+
+No es una conversión mecánica. El archivo trae tiempos medidos —y si se grabó tocando, el rubato del intérprete—, así que hay que **decidir** figuras, compás, alteraciones y voces. Esas decisiones vienen en la respuesta:
+
+| Campo | Para qué |
+|---|---|
+| `warnings` | Lo que se supuso por ti: compás inventado, anacrusa desplazada, tonalidad dudosa |
+| `keyMargin` | Margen sobre la segunda tonalidad candidata. **Por debajo de 0,15 no te fíes**: suele ser una mayor confundida con su relativa menor |
+| `meanDeviation` | Por pista. Por encima de 0,1 el problema casi siempre está en el pulso, no en las figuras |
+
+**Si algo no cuadra, no vuelvas a importar.** `transcribe_requantize` reaprovecha la lectura y prueba otros parámetros al instante, dejando viva la versión anterior para comparar:
+
+- Salen tresillos donde esperabas semicorcheas → `subdivisions: [1,2,4,8,16]`
+- La partitura está plagada de silencios diminutos → `gapPolicy: "legato"`
+- Las alteraciones están escritas al revés → impón `key`
+- Un 6/8 salió como 3/4 → impón `timeSignature` (miden lo mismo; los tiempos fuertes no los distinguen)
+
+## Transcribir audio
+
+**Llama a `mir_status` antes de prometer nada.** Lo que esta instalación puede hacer con audio depende de si hay un sidecar opcional instalado, y la diferencia es grande:
+
+| | Sin sidecar | Con sidecar |
+|---|---|---|
+| Motor | YIN, propio | Basic Pitch |
+| Polifonía | **No** — una nota por instante | Sí |
+| Tempo | Hay que declararlo | Se detecta |
+
+Sin sidecar, `import_audio` va bien con **una línea sola** —voz, saxo, flauta, violín, bajo, un silbido— y **no** con acordes de piano, guitarra rasgueada ni canciones enteras: ante un acorde devuelve una sola nota. Si el usuario trae una mezcla completa, dilo antes de gastar la llamada. No se arregla con otros parámetros; `mir_status` trae el comando de instalación exacto.
+
+```
+import_audio path:"solo.wav" bpm:120 instrumentId:"alto_sax"
+```
+
+Dos argumentos cambian el resultado más que ningún otro:
+
+- **`bpm`** — el audio no trae mapa de tempo. Sin sidecar y sin este dato hay que suponer 120, y el ritmo sale mal salvo casualidad. Si el usuario no lo sabe, que lo cuente con un metrónomo.
+- **`instrumentId`** — acota la búsqueda al registro real de ese instrumento. Es la mejor defensa contra los errores de octava, el fallo más común de cualquier transcriptor.
+
+**Formatos.** Sin sidecar, solo WAV. Con sidecar, casi cualquier cosa: MP3, FLAC, M4A, OGG, y los contenedores de las plataformas.
+
+**Enlaces.** `import_audio` acepta una URL, pero está **desactivado por defecto** y se habilita con `SINFO_ALLOW_URL=1`. Si el usuario pide transcribir un enlace y sale desactivado, explícale que descargar de plataformas como YouTube incumple sus condiciones de servicio y que activarlo es decisión suya — no lo presentes como un fallo de configuración que hay que corregir.
+
+Los resultados caros se cachean por **contenido** del archivo, así que reintentar sobre el mismo audio es instantáneo — y renombrarlo no engaña a la caché.
+
+### Canciones con varios instrumentos
+
+**Si el audio es una canción, pon `separateStems: true`.** Sin eso, voz, bajo y teclado acaban amontonados en una sola parte de cinco o seis voces que no representa a ningún instrumento y no hay quien la lea. Con eso, cada línea va a su parte con su instrumento declarado — y por tanto con su registro para corregir octavas.
+
+Tarda del orden de la duración de la obra, pero se cachea: reintentar es instantáneo.
+
+La **batería se omite** a propósito: las alturas de la percusión no significan nada y escribirlas produce una parte que parece música sin serlo. Su ritmo ya está en el pulso detectado.
+
+No pases `instrumentId` junto con `separateStems`: lo impondría a todas las pistas. Sin él, cada una recibe el suyo, y la voz además se clasifica por el registro que de verdad canta.
+
+### Depuración con criterio musical
+
+Lo que devuelve un modelo de audio se limpia antes de escribirlo, usando lo que el modelo no sabe:
+
+- **Armónicos falsos.** Una nota que entra a la vez que otra más grave y más fuerte, a distancia de octava, doceava o quincena, casi siempre es su armónico. Es el fallo más común de la transcripción de audio. **Desactívalo con `dropHarmonics: false` si la obra dobla la melodía en octavas de verdad**, o perderás la voz de arriba.
+- **Trozos de una misma nota.** Los modelos parten una nota tenida cuando la intensidad flaquea a mitad; se funden.
+- **Errores de octava.** Con `instrumentId` declarado, una nota fuera del registro se desplaza a la octava que sí cabe. Ningún transcriptor genérico puede hacer esto porque ninguno lleva catálogo de instrumentos.
+
+Todo lo eliminado se cuenta y se explica en `warnings`. Si algo suena mal, míralos antes de repetir la transcripción: lo más probable es que un filtro se haya pasado de listo, y se apaga.
 
 ## SinfoScript: la notación
 

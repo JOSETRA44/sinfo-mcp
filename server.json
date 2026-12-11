@@ -1,0 +1,52 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.JOSETRA44/sinfo-mcp",
+  "title": "sinfo-mcp",
+  "description": "Compose music with AI agents: write, check and export scores to MIDI, MusicXML, SVG and WAV.",
+  "repository": {
+    "url": "https://github.com/JOSETRA44/sinfo-mcp",
+    "source": "github",
+    "subfolder": "packages/mcp"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "sinfo-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "SINFO_OUT_DIR",
+          "description": "Folder for exported files. Relative paths resolve against the working directory.",
+          "format": "filepath",
+          "default": "sinfo-out"
+        },
+        {
+          "name": "SINFO_SOUNDFONT",
+          "description": "Path to a General MIDI SoundFont (.sf2) for WAV export. Without it a one-sound bank is used.",
+          "format": "filepath"
+        },
+        {
+          "name": "SINFO_MIR",
+          "description": "Path to the optional Python sidecar (sinfo-mir) for polyphonic audio transcription.",
+          "format": "filepath"
+        },
+        {
+          "name": "SINFO_CACHE_DIR",
+          "description": "Cache folder for audio analysis results. Defaults to ~/.sinfo/cache.",
+          "format": "filepath"
+        },
+        {
+          "name": "SINFO_ALLOW_URL",
+          "description": "Set to 1 to allow importing audio from URLs. Off by default.",
+          "choices": ["0", "1"],
+          "default": "0"
+        }
+      ]
+    }
+  ]
+}

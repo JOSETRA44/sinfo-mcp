@@ -106,7 +106,7 @@ describe('import_midi de punta a punta', () => {
     expect(second.scoreId).not.toBe(first.scoreId);
     expect(second.from).toBe(first.scoreId);
     // La original sigue viva: se pueden comparar.
-    expect(service.describe(first.scoreId, undefined)).toBeDefined();
+    expect(service.describe(first.scoreId)).toBeDefined();
   });
 
   it('rechaza recuantizar una partitura que no vino de una transcripcion', async () => {

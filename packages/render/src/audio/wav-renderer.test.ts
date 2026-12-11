@@ -17,7 +17,34 @@ function pianoScore(notation = 'mf c4/q e4/q g4/q c5/q', bpm = 120): Score {
   return score;
 }
 
-describe('WavRenderer', () => {
+/**
+ * Cruces por cero ascendentes por segundo en el canal izquierdo, medidos en
+ * una ventana estable a mitad de la nota. No es un detector de tono, pero es
+ * proporcional a la frecuencia: basta para ver si una nota suena una octava
+ * mas grave que otra.
+ */
+function crossingsPerSecond(wav: Uint8Array, sampleRate: number): number {
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const HEADER = 44;
+  const FRAME = 4; // estereo, 16 bits
+  const start = Math.floor(sampleRate * 0.5);
+  const length = sampleRate;
+  let crossings = 0;
+  let previous = 0;
+  for (let i = start; i < start + length; i++) {
+    const sample = view.getInt16(HEADER + i * FRAME, true);
+    if (previous < 0 && sample >= 0) crossings++;
+    previous = sample;
+  }
+  return crossings;
+}
+
+// Sintetizar audio es trabajo de CPU proporcional a su duracion: el pasaje de
+// 17,5 s de 'la duracion depende del tempo' tarda unos 2 s aislado en una
+// maquina de 1,5 nucleos y pasaba de los 5 s por defecto cuando el resto de
+// archivos de test corria en paralelo. El tope es para colgarse, no para medir
+// rendimiento.
+describe('WavRenderer', { timeout: 30_000 }, () => {
   // `null` exige el banco incorporado ignorando SINFO_SOUNDFONT. Sin eso,
   // estas pruebas medirian una cosa u otra segun tenga o no un SoundFont
   // instalado quien las ejecute.
@@ -111,6 +138,26 @@ describe('WavRenderer', () => {
     const artifact = await renderer.render(pianoScore(), { sampleRate: 22050 });
     expect(artifact.meta?.['sampleRate']).toBe(22050);
     expect(artifact.data.length).toBeLessThan(600_000);
+  });
+
+  /**
+   * Regresion: el sintetizador se cacheaba con la frecuencia de la PRIMERA
+   * exportacion. Exportar despues a otra frecuencia escribia un WAV que se
+   * declaraba a 22050 Hz con muestras generadas a 44100: sonaba una octava mas
+   * grave y al doble de lento.
+   */
+  it('cambiar de frecuencia de muestreo entre exportaciones no cambia la altura', async () => {
+    const shared = new WavRenderer(null);
+    await shared.render(pianoScore('a4/w', 60), { sampleRate: 44100 });
+    const reused = await shared.render(pianoScore('a4/w', 60), { sampleRate: 22050 });
+    const fresh = await new WavRenderer(null).render(pianoScore('a4/w', 60), {
+      sampleRate: 22050,
+    });
+
+    const ratio =
+      crossingsPerSecond(reused.data, 22050) / crossingsPerSecond(fresh.data, 22050);
+    expect(ratio).toBeGreaterThan(0.9);
+    expect(ratio).toBeLessThan(1.1);
   });
 
   it('informa de que SoundFont uso', async () => {

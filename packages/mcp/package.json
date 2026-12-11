@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "description": "Servidor MCP de composicion musical: forma, armonia, contrapunto y orquestacion para agentes de IA.",
   "license": "MIT",
+  "mcpName": "io.github.JOSETRA44/sinfo-mcp",
   "type": "module",
   "bin": {
-    "sinfo-mcp": "./dist/index.js"
+    "sinfo-mcp": "./dist/cli.js"
   },
   "exports": {
     ".": {
@@ -23,8 +24,8 @@
   ],
   "scripts": {
     "build": "tsc --build",
-    "start": "node dist/index.js",
-    "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
+    "start": "node dist/cli.js",
+    "inspect": "npx @modelcontextprotocol/inspector node dist/cli.js",
     "postinstall": "node ../../scripts/postinstall.mjs || true"
   },
   "dependencies": {
