@@ -27,7 +27,12 @@
         },
         {
           "name": "SINFO_SOUNDFONT",
-          "description": "Path to a General MIDI SoundFont (.sf2) for WAV export. Without it a one-sound bank is used.",
+          "description": "Path to a General MIDI SoundFont (.sf2/.sf3) for WAV export. Overrides the one downloaded with `sinfo-mcp soundfont`; with neither, a one-sound bank is used.",
+          "format": "filepath"
+        },
+        {
+          "name": "SINFO_SOUNDFONT_DIR",
+          "description": "Folder where `sinfo-mcp soundfont` stores, and WAV export looks for, the downloaded free SoundFont. Defaults to ~/.sinfo/soundfonts.",
           "format": "filepath"
         },
         {

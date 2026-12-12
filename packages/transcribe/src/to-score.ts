@@ -1,6 +1,7 @@
 import {
   Duration,
   INSTRUMENT_SPECS,
+  type Instrument,
   KeySignature,
   type MusicalEvent,
   Pitch,
@@ -11,16 +12,19 @@ import {
   getInstrument,
   note,
   restsBetween,
+  writtenPitch,
 } from '@sinfo/core';
 import {
   type Performance,
   type PerformanceTrack,
+  type TempoSource,
   averageTempo,
   beatsPerBar,
   gridFromTempo,
   performanceDuration,
 } from '@sinfo/perform';
 import { type KeyEstimate, type WeightedPitch, estimateKey } from './key-estimate.js';
+import { type LayerOptions, filledLayers, splitLayers } from './layers.js';
 import { type QuantizeOptions, type QuantizedNote, quantize } from './quantize.js';
 import { type RefineOptions, isMonophonicInstrument, refineNotes } from './refine.js';
 import { spellPitch } from './spell.js';
@@ -58,6 +62,12 @@ export interface ToScoreOptions {
    * obligaria a deshacer las tres.
    */
   readonly refine?: RefineOptions | undefined;
+  /**
+   * Que hacer con las pistas que son una MEZCLA (`PerformanceTrack.mixture`):
+   * por defecto se reparten en melodia, acompanamiento y bajo; `false` las
+   * deja en una sola parte, como antes.
+   */
+  readonly layers?: LayerOptions | false | undefined;
 }
 
 export interface TrackReport {
@@ -74,6 +84,8 @@ export interface ToScoreResult {
   readonly key: KeyEstimate;
   readonly timeSignature: TimeSignature;
   readonly tempo: number;
+  /** De donde salio el tempo; `assumed` si no habia rejilla y se supuso. */
+  readonly tempoSource: TempoSource;
   readonly tracks: readonly TrackReport[];
   /**
    * Lo que conviene mirar antes de fiarse del resultado. Se devuelven en vez
@@ -87,12 +99,16 @@ export function performanceToScore(
   performance: Performance,
   options: ToScoreOptions = {},
 ): ToScoreResult {
-  const warnings: string[] = [];
+  // Lo que ya sabia quien leyo la fuente (por que no hay pulso, que no se
+  // pudo separar...) va primero: explica los avisos que vienen despues.
+  const warnings: string[] = [...(performance.warnings ?? [])];
 
   // ---- Rejilla. Sin ella no hay contra que medir.
   let grid = performance.grid;
+  let tempoSource: TempoSource = performance.tempoSource ?? 'source';
   if (grid === undefined) {
     grid = gridFromTempo(120, Math.max(performanceDuration(performance), 1));
+    tempoSource = 'assumed';
     warnings.push(
       'La interpretacion no traia rejilla de pulso: se ha supuesto un tempo constante de 120. ' +
         'Si venia de una ejecucion humana, el ritmo saldra desplazado.',
@@ -121,6 +137,10 @@ export function performanceToScore(
 
     return { track, result: quantize(refined.notes, grid, options.quantize) };
   });
+
+  // ---- Mezclas: repartir por funcion antes de escribir. Va despues de
+  // cuantizar porque la rejilla es lo que hace exacto "a la vez".
+  const written = quantized.flatMap((entry) => toWritten(entry, options.layers, warnings));
 
   // ---- Tonalidad: se estima con TODAS las pistas juntas.
   //
@@ -188,50 +208,141 @@ export function performanceToScore(
   const tracks: TrackReport[] = [];
   const used = new Set<string>();
 
-  for (const { track, result } of quantized) {
+  for (const { track, notes: trackNotes, meanDeviation, line, clefByRegister, maxVoices } of written) {
     const instrumentId = resolveInstrument(track, options.defaultInstrument);
-    const instrument = getInstrument(instrumentId);
-    if (!instrument) continue;
+    const catalogued = getInstrument(instrumentId);
+    if (!catalogued) continue;
+    const instrument = clefByRegister ? withClefFor(catalogued, trackNotes) : catalogued;
 
     const partId = uniqueId(track.id || instrumentId, used);
     const part = movement.addPart(partId, instrument, track.name);
 
     const shifted = offset.isZero
-      ? result.notes
-      : result.notes.map((item) => ({ ...item, position: item.position.minus(offset) }));
+      ? trackNotes
+      : trackNotes.map((item) => ({ ...item, position: item.position.minus(offset) }));
 
-    // Un instrumento monofonico no puede repartirse en varias voces por mucho
-    // que la cuantizacion haya dejado solapes de un paso de rejilla.
-    const mono = isMonophonicInstrument(instrumentId);
+    // Un instrumento monofonico —o una capa que es una linea por definicion,
+    // como la melodia o el bajo de una mezcla— no puede repartirse en varias
+    // voces por mucho que la cuantizacion haya dejado solapes de un paso.
+    const mono = line || isMonophonicInstrument(instrumentId);
     const voices = separateVoices(mono ? singleLine(shifted) : shifted, {
-      ...(mono ? { maxVoices: 1 } : {}),
+      ...(maxVoices === undefined ? {} : { maxVoices }),
       ...options.separate,
+      ...(mono ? { maxVoices: 1 } : {}),
     });
     voices.forEach((groups, index) => {
       const voice = part.ensureVoice(index === 0 ? 'v1' : `v${index + 1}`);
-      fillVoice(voice, groups, timeline, key, track.isPercussion === true);
+      fillVoice(voice, groups, timeline, key, instrument, track.isPercussion === true);
     });
 
     tracks.push({
       partId,
       instrument: instrumentId,
       voices: voices.length,
-      notes: result.notes.length,
-      meanDeviation: result.meanDeviation,
+      notes: trackNotes.length,
+      meanDeviation,
     });
 
-    if (result.meanDeviation > 0.1) {
+    if (meanDeviation > 0.1) {
       warnings.push(
-        `La pista "${partId}" se desvia de media ${result.meanDeviation.toFixed(3)} de pulso. ` +
+        `La pista "${partId}" se desvia de media ${meanDeviation.toFixed(3)} de pulso. ` +
           'Suele indicar que la rejilla de pulso esta mal, no el cuantizador.',
       );
     }
   }
 
-  return { score, key: estimated, timeSignature, tempo, tracks, warnings };
+  return { score, key: estimated, timeSignature, tempo, tempoSource, tracks, warnings };
 }
 
 // --------------------------------------------------------------- interiores
+
+/** Una parte a escribir: la pista de origen o una capa de una mezcla. */
+interface WrittenTrack {
+  readonly track: PerformanceTrack;
+  readonly notes: readonly QuantizedNote[];
+  readonly meanDeviation: number;
+  /** Es una linea sola por definicion (melodia o bajo de una mezcla). */
+  readonly line: boolean;
+  /** La clave se elige por el registro real de las notas. */
+  readonly clefByRegister: boolean;
+  /** Tope de voces por defecto de esta parte; `maxVoices` explicito manda. */
+  readonly maxVoices?: number | undefined;
+}
+
+/**
+ * Las capas de una mezcla y con que se escribe cada una.
+ *
+ * Melodia y acompanamiento van a piano porque no se sabe que instrumento los
+ * toca (puede ser voz, guitarra o sintetizador) y el piano es el de registro
+ * mas ancho: escribirlo como piano es una reduccion, y se dice. El bajo va a
+ * bajo electrico, en clave de fa: es el instrumento que casi siempre lleva esa
+ * funcion en una cancion, y su registro es el de la capa.
+ */
+const MIX_LAYERS = [
+  { key: 'melody', id: 'melodia', name: 'Melodia', instrumentId: 'piano', line: true, maxVoices: 1 },
+  // Dos voces: los acordes en una y lo que se solapa en otra. Con las cuatro
+  // de serie, el relleno de una mezcla salia tan enredado como antes.
+  { key: 'accompaniment', id: 'acompanamiento', name: 'Acompanamiento', instrumentId: 'piano', line: false, maxVoices: 2 },
+  { key: 'bass', id: 'bajo', name: 'Bajo', instrumentId: 'bass_guitar', line: true, maxVoices: 1 },
+] as const;
+
+function toWritten(
+  { track, result }: { track: PerformanceTrack; result: { notes: readonly QuantizedNote[]; meanDeviation: number } },
+  layerOptions: LayerOptions | false | undefined,
+  warnings: string[],
+): WrittenTrack[] {
+  const whole: WrittenTrack = {
+    track,
+    notes: result.notes,
+    meanDeviation: result.meanDeviation,
+    line: false,
+    clefByRegister: false,
+  };
+  if (track.mixture !== true || track.isPercussion === true || layerOptions === false) return [whole];
+
+  const layers = splitLayers(result.notes, layerOptions ?? {});
+  if (filledLayers(layers) < 2) return [whole];
+
+  const counts = MIX_LAYERS.map(({ key, name }) => `${name.toLowerCase()} ${layers[key].length}`);
+  warnings.push(
+    `[${track.id}] La pista es una mezcla de varios instrumentos y se ha repartido por registro ` +
+      `en melodia (la linea mas aguda), acompanamiento y bajo (la linea mas grave): ` +
+      `${counts.join(', ')} notas. Es una reduccion, no una separacion por instrumento: si la ` +
+      'melodia real va por debajo de un acompanamiento agudo, saldra en "Acompanamiento". ' +
+      'Melodia y acompanamiento se escriben para piano porque no se sabe que los toca. Para ' +
+      'separar por fuentes usa separateStems; para una sola parte, splitLayers: false.',
+  );
+
+  return MIX_LAYERS.filter(({ key }) => layers[key].length > 0).map((layer) => ({
+    track: {
+      ...track,
+      id: layer.id,
+      name: layer.name,
+      instrumentId: layer.instrumentId,
+      mixture: false,
+    },
+    notes: layers[layer.key],
+    meanDeviation: result.meanDeviation,
+    line: layer.line,
+    clefByRegister: layer.instrumentId === 'piano',
+    maxVoices: layer.maxVoices,
+  }));
+}
+
+/**
+ * La clave que menos lineas adicionales pide para estas notas.
+ *
+ * Un acompanamiento de piano que vive entre do2 y do3 escrito en clave de sol
+ * es un bosque de lineas adicionales. Se decide por la MEDIANA, no por la
+ * media, para que unas pocas notas extremas no cambien la clave de todo.
+ */
+function withClefFor(instrument: Instrument, notes: readonly QuantizedNote[]): Instrument {
+  if (notes.length === 0) return instrument;
+  const sorted = notes.map((item) => item.midi).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] ?? 60;
+  const clef = median < 60 ? 'bass' : 'treble';
+  return clef === instrument.clef ? instrument : Object.freeze({ ...instrument, clef });
+}
 
 /**
  * Deja una sola nota por instante, YA cuantizada.
@@ -290,6 +401,7 @@ function fillVoice(
   groups: readonly NoteGroup[],
   timeline: Parameters<typeof restsBetween>[0],
   key: KeySignature,
+  instrument: Instrument,
   isPercussion: boolean,
 ): void {
   let cursor = Duration.ZERO;
@@ -308,8 +420,14 @@ function fillVoice(
     const top = group.midis.at(-1) ?? 0;
     const direction = next === undefined || next === top ? 0 : next > top ? 1 : -1;
 
+    // Lo transcrito es altura SONANTE y la partitura guarda la ESCRITA. En un
+    // instrumento en Do es lo mismo; en un bajo electrico o una guitarra, que
+    // suenan una octava por debajo de lo que se lee, no: sin convertir, el
+    // MIDI y el WAV sonaban una octava mas graves que la grabacion. Se
+    // deletrea en la tonalidad de concierto y se traslada por intervalo, que
+    // conserva la grafia (un fa sostenido sigue siendo sostenido).
     const pitches = group.midis.map((midi) =>
-      isPercussion ? Pitch.fromMidi(midi) : spellPitch(midi, key, direction),
+      isPercussion ? Pitch.fromMidi(midi) : writtenPitch(instrument, spellPitch(midi, key, direction)),
     );
 
     voice.append(

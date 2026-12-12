@@ -13,13 +13,14 @@ TypeScript: la separacion de una cancion se hace una vez y se reaprovecha.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import sys
 import traceback
 from pathlib import Path
 from typing import Any, Callable
 
-from .capabilities import VERSION, available, describe
+from .capabilities import SOURCE, VERSION, available, describe, stage
 
 
 class SidecarError(Exception):
@@ -39,16 +40,36 @@ def _emit(payload: dict[str, Any]) -> None:
     sys.stdout.flush()
 
 
-def _require(stage: str) -> None:
-    """Falla con instrucciones si a la etapa le faltan sus dependencias."""
-    capability = available(stage)
+def _require(name: str) -> None:
+    """Falla con instrucciones si la etapa no se puede usar.
+
+    Dos fallos distintos con dos codigos distintos. CAPABILITY_MISSING: falta
+    algo o hay una rotura conocida (lo dice la comprobacion barata).
+    CAPABILITY_BROKEN: todo parece estar, pero importar los modulos revienta;
+    sin esto saldria como INTERNAL, con una traza de TensorFlow que no le dice
+    a nadie que hacer.
+    """
+    capability = available(name)
     if capability is None or not capability.available:
         raise SidecarError(
             "CAPABILITY_MISSING",
-            f"La etapa '{stage}' no esta disponible: {capability.reason if capability else 'desconocida'}",
-            stage=stage,
+            f"La etapa '{name}' no esta disponible: {capability.reason if capability else 'desconocida'}",
+            stage=name,
             install=capability.install if capability else None,
         )
+
+    definition = stage(name)
+    for module in definition.probe if definition else ():
+        try:
+            importlib.import_module(module)
+        except Exception as error:  # noqa: BLE001 - cualquier fallo de carga es el mismo caso
+            raise SidecarError(
+                "CAPABILITY_BROKEN",
+                f"La etapa '{name}' esta instalada pero no se puede cargar: importar {module} "
+                f"fallo con {error.__class__.__name__}: {error}",
+                stage=name,
+                install=f"uv pip install --reinstall 'sinfo-mir[{name}] @ {SOURCE}'",
+            ) from error
 
 
 def _input_path(value: str) -> Path:
@@ -76,8 +97,8 @@ def _write_result(destination: str | None, payload: dict[str, Any]) -> dict[str,
 # --------------------------------------------------------------- subcomandos
 
 
-def _cmd_describe(_: argparse.Namespace) -> dict[str, Any]:
-    return describe()
+def _cmd_describe(args: argparse.Namespace) -> dict[str, Any]:
+    return describe(verify=args.verify)
 
 
 def _cmd_decode(args: argparse.Namespace) -> dict[str, Any]:
@@ -137,6 +158,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     described = subcommands.add_parser(
         "describe", help="Que modelos hay instalados y que falta. Nunca falla."
+    )
+    described.add_argument(
+        "--verify",
+        action="store_true",
+        help="Importar de verdad cada etapa (lento: decenas de segundos) en vez de "
+        "la comprobacion barata.",
     )
     described.set_defaults(handler=_cmd_describe)
 

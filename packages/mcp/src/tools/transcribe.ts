@@ -65,6 +65,17 @@ const quantizeShape = {
       'Descartar notas por debajo de esta confianza. Util cuando la grabacion tiene ruido de ' +
         'fondo y aparecen notas fantasma sueltas.',
     ),
+  splitLayers: z
+    .boolean()
+    .optional()
+    .describe(
+      'Repartir la transcripcion de una MEZCLA (cancion entera sin separar en pistas) en tres ' +
+        'partes: melodia (la linea mas aguda), acompanamiento y bajo (la linea mas grave). ' +
+        'Activado por defecto: en una sola parte salen cuatro voces revueltas que nadie puede ' +
+        'leer. Es una reduccion por registro, no por instrumento: si la melodia real va por ' +
+        'debajo de un acompanamiento agudo, cae en el acompanamiento. Desactivalo para ver la ' +
+        'mezcla en una sola parte. No afecta a pistas de un instrumento declarado ni a stems.',
+    ),
   key: keySchema.describe(
     'Impone la tonalidad en vez de estimarla. Util cuando la estimacion sale con poca ' +
       'correlacion o confunde una tonalidad con su relativa: cambia como se escriben las ' +
@@ -132,9 +143,14 @@ export const importAudio = defineTool({
     'una cancion entera, dilo antes de gastar la llamada.\n' +
     '- Con la etapa notes del sidecar la transcripcion es polifonica, y con separateStems ' +
     'separa antes la mezcla en pistas.\n\n' +
-    'Pasa SIEMPRE el tempo si lo sabes: el audio no trae mapa de tempo y sin el hay que ' +
-    'suponer 120, lo que descuadra el ritmo entero. Pasa tambien instrumentId cuando lo ' +
-    'conozcas: acota el registro de busqueda y elimina errores de octava.\n\n' +
+    'Tempo: si el sidecar tiene la etapa beats, el pulso se MIDE por defecto (Beat This!) y ' +
+    'la respuesta dice tempoSource "detected". Sin ella, o si falla, se supone 120 ' +
+    '(tempoSource "assumed") y "warnings" explica por que y como instalarla: con tempo ' +
+    'supuesto el ritmo escrito no es de fiar. Si sabes el tempo, pasalo en bpm: manda sobre ' +
+    'lo detectado. Pasa tambien instrumentId cuando lo conozcas: acota el registro de ' +
+    'busqueda y elimina errores de octava.\n\n' +
+    'Una cancion transcrita sin separar en pistas se reparte por defecto en melodia, ' +
+    'acompanamiento y bajo (ver splitLayers).\n\n' +
     'Formatos: WAV se lee siempre. Los comprimidos (mp3, flac, ogg, m4a, webm...) los ' +
     'decodifica la etapa decode del sidecar; sin ella hay que convertirlos antes a WAV, y el ' +
     'error lo explica.',
@@ -156,8 +172,9 @@ export const importAudio = defineTool({
       .max(400)
       .optional()
       .describe(
-        'Tempo real de la grabacion, en negras por minuto. Sin esto el ritmo sale mal salvo ' +
-          'casualidad. Si el usuario no lo sabe, dile que lo cuente con un metronomo.',
+        'Tempo real de la grabacion, en negras por minuto. Manda sobre el tempo detectado. Sin ' +
+          'esto se mide con el seguidor de pulso si esta instalado; si no, se supone 120 y el ' +
+          'ritmo sale mal salvo casualidad.',
       ),
     instrumentId: z
       .string()
@@ -213,9 +230,19 @@ export const mirStatus = defineTool({
     'y poder solo con una linea melodica sola.\n\n' +
     'Tambien informa de lo que hay en cache, que es lo que hace que reintentar sobre el mismo ' +
     'archivo sea instantaneo en vez de costar otros minutos.',
-  inputSchema: {},
+  inputSchema: {
+    verify: z
+      .boolean()
+      .optional()
+      .describe(
+        'Comprobar a fondo importando de verdad cada modelo del sidecar. Tarda decenas de ' +
+          'segundos (TensorFlow y torch cargan despacio). Sin esto la comprobacion es barata ' +
+          '(paquetes presentes y roturas conocidas descartadas) y lo indica con check ' +
+          '"static". Usalo cuando una etapa dice estar disponible y falla al usarla.',
+      ),
+  },
   hints: { readOnlyHint: true, idempotentHint: true },
-  handler: (_args, { service }) => service.inputStatus(),
+  handler: (args, { service }) => service.inputStatus({ verify: args.verify === true }),
 });
 
 export const transcribeRequantize = defineTool({
@@ -249,6 +276,7 @@ function toOptions(args: {
   dropHarmonics?: boolean | undefined;
   mergeDuplicates?: boolean | undefined;
   minConfidence?: number | undefined;
+  splitLayers?: boolean | undefined;
 }) {
   const refine = {
     ...(args.dropHarmonics === undefined ? {} : { dropHarmonics: args.dropHarmonics }),
@@ -264,6 +292,7 @@ function toOptions(args: {
     ...(Object.keys(quantize).length === 0 ? {} : { quantize }),
     ...(Object.keys(refine).length === 0 ? {} : { refine }),
     ...(args.maxVoices === undefined ? {} : { separate: { maxVoices: args.maxVoices } }),
+    ...(args.splitLayers === false ? { layers: false as const } : {}),
     ...(args.key === undefined ? {} : { key: KeySignature.parse(args.key) }),
     ...(args.timeSignature === undefined
       ? {}

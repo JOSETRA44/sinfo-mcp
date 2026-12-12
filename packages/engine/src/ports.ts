@@ -127,6 +127,15 @@ export interface EnginePorts {
 /** Que sabe leer un cargador. Se declara igual que `formats` en los de salida. */
 export type PerformanceCapability = 'midi' | 'audio';
 
+export interface StatusOptions {
+  /**
+   * Comprobar a fondo, importando de verdad lo que haya instalado aparte (los
+   * modelos del sidecar). Tarda decenas de segundos; sin esto la comprobacion
+   * es barata y lo dice.
+   */
+  readonly verify?: boolean | undefined;
+}
+
 export interface LoadPerformanceOptions {
   /** Nombre para la procedencia; por defecto, el del archivo. */
   readonly name?: string | undefined;
@@ -194,6 +203,6 @@ export interface PerformanceLoader {
    * forma de saber si hay transcripcion polifonica seria intentarla y ver si
    * falla, gastando una llamada para averiguar algo que se puede preguntar.
    */
-  status?(): Promise<Readonly<Record<string, unknown>>>;
+  status?(options?: StatusOptions): Promise<Readonly<Record<string, unknown>>>;
 }
 

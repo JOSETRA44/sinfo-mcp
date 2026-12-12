@@ -17,6 +17,7 @@
     "typecheck": "tsc --build --force && tsc -p tsconfig.test.json",
     "arch": "depcruise \"packages/*/src/**/*.ts\" --config .dependency-cruiser.cjs",
     "smoke": "node scripts/smoke-mcp.mjs",
+    "soundfont": "node packages/mcp/dist/cli.js soundfont",
     "verify": "npm run typecheck && npm run test && npm run arch && npm run smoke"
   },
   "devDependencies": {

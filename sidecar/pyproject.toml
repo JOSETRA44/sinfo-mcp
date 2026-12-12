@@ -32,17 +32,37 @@ decode = ["soundfile>=0.12", "numpy>=1.24", "av>=12"]
 
 # Transcripcion polifonica y multi-instrumento.
 #
+# SOLO PYTHON 3.10 Y 3.11. basic-pitch 0.4 exige TensorFlow < 2.15.1 en Linux y
+# Windows (en 3.10/Linux, tflite-runtime 2.14), y esas versiones solo publican
+# ruedas para cp39-cp311. En 3.12 o posterior la instalacion falla al resolver
+# ("tensorflow ... has no wheels with a matching Python ABI tag (cp312)"), que
+# es lo correcto: mejor fallar al instalar que al importar. pyproject no permite
+# declarar un rango de Python por extra, asi que el resto del paquete sigue
+# admitiendo >=3.10 y `describe` explica el motivo si alguien lo fuerza.
+#
+# `numpy<2` va explicito porque NADIE en la cadena lo declara: TensorFlow 2.14 y
+# tflite-runtime 2.14 piden "numpy>=1.23" sin techo, el resolvedor elige numpy 2
+# (medido el 2026-12-12: TF 2.14 + numpy 2.4.6 en 3.11, tflite 2.14 + numpy
+# 2.2.6 en 3.10) y ambos, compilados contra numpy 1.x, revientan al importar.
+#
 # `setuptools` va explicito porque basic-pitch todavia importa `pkg_resources`,
 # que sale de ahi. Hasta Python 3.11 se colaba solo en cualquier entorno; desde
 # 3.12 ya no viene de serie, asi que sin declararlo la instalacion parece
 # correcta y revienta al primer uso con un ModuleNotFoundError desconcertante.
-notes = ["sinfo-mir[decode]", "basic-pitch>=0.4", "soundfile>=0.12", "setuptools>=68,<81"]
+notes = [
+    "sinfo-mir[decode]",
+    "basic-pitch>=0.4",
+    "soundfile>=0.12",
+    "numpy>=1.24,<2",
+    "setuptools>=68,<81",
+]
 
 # Descarga de audio desde una URL. Va en su propio extra a proposito: es la
 # unica capacidad con implicaciones legales, y no debe entrar de rebote al
 # instalar las demas.
 fetch = ["yt-dlp>=2024.1"]
 
+# Incluye notes, asi que hereda su limite: Python 3.10 u 3.11.
 all = ["sinfo-mir[decode,beats,separate,notes]"]
 
 [project.scripts]

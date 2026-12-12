@@ -52,7 +52,7 @@ import {
 } from './operations/reading.js';
 import { setTimeline, type SetTimelineInput } from './operations/timeline.js';
 import { clearPart, writePart, type ClearPartInput, type WritePartInput } from './operations/writing.js';
-import type { EnginePorts, LoadPerformanceOptions } from './ports.js';
+import type { EnginePorts, LoadPerformanceOptions, StatusOptions } from './ports.js';
 import { InMemorySessionStore, recordAction, type SessionStore } from './session/session-store.js';
 
 export interface ScoreServiceOptions {
@@ -124,7 +124,7 @@ export class ScoreService {
   }
 
   /** Que sabe leer esta instalacion, que le falta y como se arregla. */
-  async inputStatus() {
+  async inputStatus(options: StatusOptions = {}) {
     const loader = this.ports.loader;
     if (!loader) {
       return {
@@ -135,7 +135,7 @@ export class ScoreService {
     return {
       available: true,
       capabilities: loader.capabilities,
-      ...((await loader.status?.()) ?? {}),
+      ...((await loader.status?.(options)) ?? {}),
     };
   }
 

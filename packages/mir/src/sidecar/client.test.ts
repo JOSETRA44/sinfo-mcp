@@ -52,7 +52,10 @@ describe.skipIf(!hasPython)('SidecarClient contra el sidecar real', () => {
     const info = await local().describe();
     for (const capability of info?.capabilities ?? []) {
       if (!capability.available) {
-        expect(capability.install).toMatch(/uv pip install/);
+        // `uv pip install` si falta un paquete; `uv tool install --python ...`
+        // si el problema es el interprete (notes en Python 3.12+), porque ahi
+        // instalar el paquete en el mismo entorno no arregla nada.
+        expect(capability.install).toMatch(/uv pip install|uv tool install --force --python 3\.11/);
         // Desde este repositorio, nunca por el nombre suelto en PyPI.
         expect(capability.install).toContain(`@ ${SIDECAR_SOURCE}`);
         expect(capability.reason).toBeTruthy();

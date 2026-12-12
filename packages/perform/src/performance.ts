@@ -59,8 +59,27 @@ export interface PerformanceTrack {
   readonly midiProgram?: number | undefined;
   /** Percusion: las alturas son sonidos de bateria, no notas. */
   readonly isPercussion?: boolean | undefined;
+  /**
+   * La pista es una MEZCLA de varias fuentes, no un instrumento: la
+   * transcripcion polifonica de una cancion entera sin separar en pistas.
+   *
+   * Importa al escribirla. Un instrumento se escribe en su parte; una mezcla
+   * metida en una sola parte da cuatro voces que no representan a nadie, y
+   * conviene repartirla por funcion (melodia, acompanamiento, bajo).
+   */
+  readonly mixture?: boolean | undefined;
   readonly notes: readonly RawNote[];
 }
+
+/**
+ * De donde salio el tempo de la rejilla.
+ *
+ * - `declared`: lo dijo la persona. Lo mas fiable.
+ * - `detected`: lo midio un seguidor de pulso sobre el audio.
+ * - `source`: venia en el propio archivo (el mapa de tempo de un MIDI).
+ * - `assumed`: no habia nada y se supuso uno. Solo lo pone el ensamblador.
+ */
+export type TempoSource = 'declared' | 'detected' | 'source' | 'assumed';
 
 /**
  * Una interpretacion completa: lo que se toco, no lo que estaba escrito.
@@ -87,6 +106,14 @@ export interface Performance {
    */
   readonly timeSignatureHint?: string | undefined;
   readonly source?: PerformanceSource | undefined;
+  /** Procedencia de `grid`. Si falta y hay rejilla, se entiende `source`. */
+  readonly tempoSource?: TempoSource | undefined;
+  /**
+   * Decisiones o carencias de la LECTURA que quien transcribe debe conocer:
+   * que no habia seguidor de pulso y por que, que se pidio separar pistas y
+   * no se pudo... El ensamblador las suma a sus propios avisos.
+   */
+  readonly warnings?: readonly string[] | undefined;
 }
 
 // ------------------------------------------------------------------ fabricas

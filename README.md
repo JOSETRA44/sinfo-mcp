@@ -43,7 +43,8 @@ Todas son opcionales.
 | Variable | Para qué | Por defecto |
 |---|---|---|
 | `SINFO_OUT_DIR` | Carpeta de los archivos exportados (`<carpeta>/<scoreId>/`) | `./sinfo-out` |
-| `SINFO_SOUNDFONT` | Ruta a un SoundFont General MIDI (`.sf2`) para el WAV | banco incorporado de un solo sonido |
+| `SINFO_SOUNDFONT` | Ruta a un SoundFont General MIDI (`.sf2`/`.sf3`) para el WAV | el descargado con `sinfo-mcp soundfont`; si no hay, banco incorporado de un solo sonido |
+| `SINFO_SOUNDFONT_DIR` | Dónde guarda y busca `sinfo-mcp soundfont` el SoundFont descargado | `~/.sinfo/soundfonts` |
 | `SINFO_MIR` | Ruta al ejecutable del sidecar `sinfo-mir` | se busca en el `PATH` |
 | `SINFO_CACHE_DIR` | Caché de los análisis de audio | `~/.sinfo/cache` |
 | `SINFO_ALLOW_URL` | `1` permite importar audio desde una URL | desactivado |
@@ -60,15 +61,29 @@ No se instala sola al hacer `npm install`, a propósito: que instalar una depend
 
 ### Audio
 
-Para que el WAV suene de verdad hace falta un SoundFont General MIDI. Sin él se usa un banco de un solo sonido:
+Para que el WAV suene a instrumentos hace falta un SoundFont General MIDI. Sin él se usa un banco de un solo sonido para todo, que sirve para comprobar que la cadena funciona y no para escuchar la obra. Descarga uno libre con:
 
 ```bash
-SINFO_SOUNDFONT=/ruta/a/GeneralUser.sf2
+npm run soundfont            # desde el repositorio (tras npm run build)
+# o: node packages/mcp/dist/cli.js soundfont
 ```
+
+Baja **FluidR3Mono_GM.sf3** (23,7 MB, General MIDI completo) a `~/.sinfo/soundfonts/`, comprueba su SHA-256 antes de dejarlo en su sitio y a partir de ahí el WAV lo usa sin configurar nada. Si ya está descargado y verificado, no vuelve a bajarlo.
+
+- **Licencia: MIT.** FluidR3 © 2000-2002, 2008 Frank Wen; versión mono © 2014-2017 Michael Cowgill. Texto de la licencia: [`FluidR3Mono_License.md`](https://github.com/musescore/MuseScore/blob/3224f342d12f4af8ea782e929c49f5ce85f97da6/share/sound/FluidR3Mono_License.md).
+- **Origen:** el repositorio de MuseScore en GitHub, fijado a un commit (`3224f342`, etiqueta v3.6.2), así que el archivo no puede cambiar debajo de la huella. SHA-256 `2aacd036d7058d40a371846ef2f5dc5f130d648ab3837fe2626591ba49a71254`.
+- **No va en git** (pesa demasiado) **ni se descarga solo**: traer archivos de internet es decisión tuya, igual que instalar el sidecar.
+
+Para usar otro, apúntalo con `SINFO_SOUNDFONT=/ruta/a/otro.sf2`, que manda sobre el descargado.
 
 ### Importar MIDI y transcribir audio
 
-`import_midi` convierte un archivo `.mid` en una partitura editable: decide figuras, compás, alteraciones y voces, y avisa de lo que tuvo que suponer. `import_audio` hace lo mismo con una grabación. Sin el sidecar solo lee WAV y detecta una voz cada vez (voz, saxo, flauta, violín…); con el sidecar instalado lee también formatos comprimidos (mp3, flac, ogg, m4a, webm…), transcribe varias voces a la vez y puede separar la mezcla en pistas. `mir_status` dice qué puede hacer la instalación actual. Instalación del sidecar en [`sidecar/README.md`](sidecar/README.md).
+`import_midi` convierte un archivo `.mid` en una partitura editable: decide figuras, compás, alteraciones y voces, y avisa de lo que tuvo que suponer. `import_audio` hace lo mismo con una grabación. Sin el sidecar solo lee WAV y detecta una voz cada vez (voz, saxo, flauta, violín…); con el sidecar instalado lee también formatos comprimidos (mp3, flac, ogg, m4a, webm…), transcribe varias voces a la vez y puede separar la mezcla en pistas. `mir_status` dice qué puede hacer la instalación actual (`verify: true` para comprobarlo importando cada modelo). Instalación del sidecar en [`sidecar/README.md`](sidecar/README.md): para canciones, las etapas `notes` y `beats`, con **Python 3.11**.
+
+Al transcribir una canción:
+
+- **Tempo.** Con la etapa `beats` el pulso se mide por defecto (Beat This!) y llega a la partitura exportada: indicación metronómica y `<sound tempo>` en MusicXML, mapa de tempo en MIDI. La respuesta dice de dónde salió (`tempoSource`: `declared` si pasaste `bpm`, `detected`, o `assumed`). Sin la etapa, o si falla, se supone 120 y los avisos dicen por qué y cómo instalarla.
+- **Partes.** Sin separar en pistas, la mezcla se reparte en **Melodía** (la línea más aguda), **Acompañamiento** y **Bajo** (la más grave, hasta sol 2 / G3). Es una reducción por registro, no por instrumento, y la respuesta lo avisa; `splitLayers: false` la deja en una sola parte. Con la etapa `separate`, `separateStems: true` separa por fuentes, que es mejor.
 
 ## Flujo típico
 
@@ -209,7 +224,7 @@ El catálogo cubre **47 instrumentos** con rango, tesitura, transposición, tama
 
 Seamos claros sobre a quién sirve cada cosa: el agente **no puede oír** el WAV — el audio es para la persona. Lo que sí puede verificar por su cuenta es la partitura grabada.
 
-Sin SoundFont configurado se usa un banco mínimo de un solo sonido: sirve para comprobar que la cadena funciona, no para escuchar la obra. Para eso, instala un SoundFont General MIDI y apúntalo con `SINFO_SOUNDFONT`. Si el resultado sale mudo, el propio `export` lo avisa en vez de entregar un archivo silencioso.
+Sin SoundFont se usa un banco mínimo de un solo sonido: sirve para comprobar que la cadena funciona, no para escuchar la obra. `sinfo-mcp soundfont` descarga uno libre (ver [Audio](#audio)); `meta.soundfont` del export dice cuál se usó. Si el resultado sale mudo, el propio `export` lo avisa en vez de entregar un archivo silencioso.
 
 ## Groove
 

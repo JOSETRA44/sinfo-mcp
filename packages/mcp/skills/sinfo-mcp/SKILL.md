@@ -51,9 +51,11 @@ No es una conversión mecánica. El archivo trae tiempos medidos —y si se grab
 
 | | Sin sidecar | Con sidecar |
 |---|---|---|
-| Motor | YIN, propio | Basic Pitch |
+| Motor | YIN, propio | Basic Pitch (etapa `notes`) |
 | Polifonía | **No** — una nota por instante | Sí |
-| Tempo | Hay que declararlo | Se detecta |
+| Tempo | Hay que declararlo | Se mide si está la etapa `beats` |
+
+`mir_status` dice `check: "static"`: paquetes presentes y roturas conocidas descartadas (Python equivocado, numpy 2 con TensorFlow viejo), sin importar nada. Si una etapa dice estar disponible y falla al usarla, `mir_status verify:true` importa cada modelo de verdad (tarda decenas de segundos) y da el motivo.
 
 Sin sidecar, `import_audio` va bien con **una línea sola** —voz, saxo, flauta, violín, bajo, un silbido— y **no** con acordes de piano, guitarra rasgueada ni canciones enteras: ante un acorde devuelve una sola nota. Si el usuario trae una mezcla completa, dilo antes de gastar la llamada. No se arregla con otros parámetros; `mir_status` trae el comando de instalación exacto.
 
@@ -63,7 +65,7 @@ import_audio path:"solo.wav" bpm:120 instrumentId:"alto_sax"
 
 Dos argumentos cambian el resultado más que ningún otro:
 
-- **`bpm`** — el audio no trae mapa de tempo. Sin sidecar y sin este dato hay que suponer 120, y el ritmo sale mal salvo casualidad. Si el usuario no lo sabe, que lo cuente con un metrónomo.
+- **`bpm`** — el audio no trae mapa de tempo. Con la etapa `beats` se mide solo (la respuesta dice `tempoSource: "detected"`); si lo pasas, manda sobre lo medido (`"declared"`). Si sale `tempoSource: "assumed"`, se supuso 120 y el ritmo escrito no es de fiar: lee `warnings`, que dice por qué (etapa no instalada, o el seguidor falló) y cómo instalarla, y díselo a la persona.
 - **`instrumentId`** — acota la búsqueda al registro real de ese instrumento. Es la mejor defensa contra los errores de octava, el fallo más común de cualquier transcriptor.
 
 **Formatos.** Sin sidecar, solo WAV. Con sidecar, casi cualquier cosa: MP3, FLAC, M4A, OGG, y los contenedores de las plataformas.
@@ -74,7 +76,9 @@ Los resultados caros se cachean por **contenido** del archivo, así que reintent
 
 ### Canciones con varios instrumentos
 
-**Si el audio es una canción, pon `separateStems: true`.** Sin eso, voz, bajo y teclado acaban amontonados en una sola parte de cinco o seis voces que no representa a ningún instrumento y no hay quien la lea. Con eso, cada línea va a su parte con su instrumento declarado — y por tanto con su registro para corregir octavas.
+**Sin separar, una canción sale en tres partes: Melodía, Acompañamiento y Bajo.** Es una reducción por registro (la línea más aguda, el relleno y la línea más grave), no una separación por instrumento: si la melodía real va por debajo de un acompañamiento agudo, cae en «Acompañamiento». Melodía y acompañamiento van escritos para piano porque no se sabe qué los toca; el bajo, para bajo eléctrico. Dilo al entregarla. `splitLayers: false` (también en `transcribe_requantize`) la deja en una sola parte. No se aplica si pasas `instrumentId` (un piano solo se escribe como piano).
+
+**Si el sidecar tiene la etapa `separate`, mejor `separateStems: true`.** Separa por fuentes (voz, bajo, resto) antes de transcribir, y cada línea va a su parte con su instrumento — y por tanto con su registro para corregir octavas. Si la etapa no está, `warnings` lo dice y se transcribe la mezcla.
 
 Tarda del orden de la duración de la obra, pero se cachea: reintentar es instantáneo.
 
@@ -163,7 +167,7 @@ Esto cambia cómo debes trabajar: **apunta la semilla que devuelve cada llamada*
 
 `export format:"svg"` graba la partitura como imagen. **Es la única salida que puedes revisar tú directamente** — mírala para comprobar que la notación quedó legible, algo que no se ve en los datos.
 
-`export format:"wav"` sintetiza el audio, pero **tú no puedes oírlo**: es para la persona. Necesita un SoundFont General MIDI configurado en la variable `SINFO_SOUNDFONT`; sin él usa un banco de un solo sonido y el resultado no representa la obra. El propio `export` avisa si sale mudo.
+`export format:"wav"` sintetiza el audio, pero **tú no puedes oírlo**: es para la persona. Necesita un SoundFont General MIDI. Si en `meta.soundfont` pone «incorporado», solo hay un sonido para todo y el resultado no representa la obra: sugiere a la persona `sinfo-mcp soundfont` (o `npm run soundfont` en el repositorio), que descarga uno libre (FluidR3Mono, MIT, 23,7 MB, verificado por SHA-256) y a partir de ahí se usa solo. `SINFO_SOUNDFONT` apunta a otro y manda. No lo descargues tú sin que la persona lo pida. El propio `export` avisa si sale mudo.
 
 ## Groove: interpretación, no notación
 

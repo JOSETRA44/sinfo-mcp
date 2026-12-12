@@ -15,6 +15,7 @@ export type {
   PerformanceSource,
   PerformanceTrack,
   RawNote,
+  TempoSource,
 } from './performance.js';
 
 export {
