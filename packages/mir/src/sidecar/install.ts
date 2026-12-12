@@ -12,5 +12,12 @@
  */
 export const SIDECAR_SOURCE = 'git+https://github.com/JOSETRA44/sinfo-mcp#subdirectory=sidecar';
 
-/** Orden completa para instalar el sidecar con todas sus etapas de analisis. */
-export const SIDECAR_INSTALL = `uv tool install 'sinfo-mir[all] @ ${SIDECAR_SOURCE}'`;
+/**
+ * Orden completa para instalar el sidecar con todas sus etapas de analisis.
+ *
+ * `--python 3.11` no es opcional: `all` incluye la transcripcion polifonica
+ * (basic-pitch), que exige TensorFlow < 2.15.1, y esas versiones solo existen
+ * para Python 3.9-3.11. Sin fijarlo, uv elige el Python mas nuevo que haya y
+ * la instalacion falla al resolver.
+ */
+export const SIDECAR_INSTALL = `uv tool install --python 3.11 'sinfo-mir[all] @ ${SIDECAR_SOURCE}'`;

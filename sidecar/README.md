@@ -14,28 +14,56 @@ Un proceso por etapa, sin estado. Un modelo que se cae no arrastra al servidor, 
 
 Todavía no está publicado en PyPI: se instala desde este repositorio. No instales un paquete `sinfo-mir` que aparezca en PyPI; no es este.
 
-```bash
-uv tool install 'sinfo-mir[all] @ git+https://github.com/JOSETRA44/sinfo-mcp#subdirectory=sidecar'
-```
+### Qué versión de Python
 
-O solo lo que necesites, que es bastante más ligero:
+**Usa Python 3.11.** La transcripción polifónica (`notes`) depende de basic-pitch, que exige TensorFlow anterior a 2.15.1, y esas versiones de TensorFlow solo existen para Python 3.9, 3.10 y 3.11. Con Python 3.12 o posterior, instalar `notes` (o `all`, que la incluye) **falla al resolver las dependencias**, con un mensaje de uv que nombra `tensorflow` y `cp312`. Es a propósito: mejor que falle al instalar que al usarlo.
+
+`uv` descarga Python 3.11 por ti si no lo tienes: basta con pedírselo con `--python 3.11`. Las demás etapas (`decode`, `beats`, `separate`, `fetch`) funcionan también en versiones más nuevas.
+
+### Para transcribir canciones (lo recomendado)
 
 ```bash
 SRC='git+https://github.com/JOSETRA44/sinfo-mcp#subdirectory=sidecar'
-uv tool install "sinfo-mir[decode] @ $SRC"     # leer mp3, flac, ogg, m4a, webm…
-uv tool install "sinfo-mir[notes] @ $SRC"      # transcripción polifónica (incluye decode)
-uv tool install "sinfo-mir[beats] @ $SRC"      # pulso y compás
-uv tool install "sinfo-mir[separate] @ $SRC"   # separación en pistas
+uv tool install --python 3.11 --torch-backend cpu "sinfo-mir[notes,beats] @ $SRC"
+```
+
+- `notes` transcribe varias notas a la vez (Basic Pitch) e incluye `decode` para leer mp3, flac, m4a…
+- `beats` mide el pulso y el tempo (Beat This!). Sin ella, el servidor supone 120 negras por minuto y la partitura sale con el ritmo descuadrado, salvo que pases el tempo a mano.
+- `--torch-backend cpu` hace que uv baje torch para CPU. Sin esa opción, en Linux puede bajar la versión con CUDA, que ocupa varios gigas más y no sirve sin tarjeta gráfica.
+- La primera vez que mide un pulso, Beat This! descarga su modelo a `~/.cache/torch/hub/`. Esa primera vez necesita conexión.
+
+### Todo, o solo una parte
+
+```bash
+uv tool install --python 3.11 --torch-backend cpu "sinfo-mir[all] @ $SRC"   # todo
+uv tool install "sinfo-mir[decode] @ $SRC"                                 # solo leer mp3, flac, m4a…
+uv tool install --torch-backend cpu "sinfo-mir[separate] @ $SRC"           # separación en pistas (Demucs)
 ```
 
 El servidor lo busca en el `PATH` como `sinfo-mir`, o donde apunte la variable `SINFO_MIR`.
 
 **No se descarga solo.** El servidor nunca invoca `uvx` ni trae nada de PyPI por su cuenta: que una herramienta ejecute código que no le pediste tiene que ser una decisión tuya.
 
+### Qué fija el paquete y por qué
+
+- **`numpy<2` en `notes`.** TensorFlow 2.14 y tflite-runtime 2.14 piden numpy sin poner techo, así que el resolvedor elige numpy 2. Los dos están compilados contra numpy 1 y revientan al importar (`_ARRAY_API not found`). Medido el 2026-12-12: sin el límite, uv elegía numpy 2.4.6 con TensorFlow 2.14 en Python 3.11, y numpy 2.2.6 con tflite-runtime en 3.10. Con el límite, numpy 1.26.4.
+- **`setuptools<81` en `notes`.** basic-pitch todavía importa `pkg_resources`, que setuptools 81 eliminó.
+
+### Comprobar que funciona
+
+```bash
+sinfo-mir describe            # instantáneo: qué hay y qué falta
+sinfo-mir describe --verify   # importa cada modelo de verdad (decenas de segundos)
+```
+
+`describe` no importa nada, porque importar TensorFlow cuesta más de diez segundos. Pero tampoco se fía solo de que los paquetes estén: lee las versiones instaladas para descartar las roturas conocidas (Python fuera de rango, numpy 2 bajo un TensorFlow viejo, basic-pitch sin motor de inferencia, falta de `pkg_resources`) y responde `"check": "static"`. Si algo dice estar disponible y falla al usarlo, `--verify` lo importa en un proceso aparte y devuelve el error real con `"check": "import"`. Si una etapa revienta al cargarse durante el uso, el error sale con el código `CAPABILITY_BROKEN` y la orden para reinstalar, no como un fallo interno sin explicación.
+
+Desde el agente, lo mismo se pide con `mir_status` y `mir_status verify:true`.
+
 ## Uso
 
 ```bash
-sinfo-mir describe                                     # qué hay instalado
+sinfo-mir describe [--verify]                          # qué hay instalado
 sinfo-mir beats    --input a.wav --out beats.json
 sinfo-mir notes    --input a.wav --out notes.json --instrument alto_sax
 sinfo-mir separate --input a.wav --out stems/

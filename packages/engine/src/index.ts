@@ -24,6 +24,7 @@ export type {
   RenderedArtifact,
   EnginePorts,
   LoadPerformanceOptions,
+  StatusOptions,
   PerformanceCapability,
   PerformanceLoader,
   SavedArtifact,

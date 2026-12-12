@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { isDirectRun } from './entry.js';
+import { isDirectRun, soundfontCommand } from './entry.js';
 
 /**
  * Las dos formas en que fallaba la deteccion anterior, que comparaba nombres
@@ -39,5 +39,21 @@ describe('isDirectRun', () => {
 
   it('sin programa principal (REPL, node -e) no arranca', () => {
     expect(isDirectRun(moduleUrl, undefined)).toBe(false);
+  });
+});
+
+describe('sinfo-mcp soundfont', () => {
+  it('cita licencia, credito y origen antes de descargar, y dice donde lo deja', async () => {
+    const lines: string[] = [];
+    const result = await soundfontCommand(
+      async () => ({ path: '/home/x/.sinfo/soundfonts/FluidR3Mono_GM.sf3', bytes: 1, sha256: 'ab', reused: false }),
+      (line) => lines.push(line),
+    );
+    const text = lines.join('\n');
+    expect(result.reused).toBe(false);
+    expect(text).toContain('Licencia MIT');
+    expect(text).toContain('Frank Wen');
+    expect(text).toContain('FluidR3Mono_License.md');
+    expect(text).toContain('/home/x/.sinfo/soundfonts/FluidR3Mono_GM.sf3');
   });
 });

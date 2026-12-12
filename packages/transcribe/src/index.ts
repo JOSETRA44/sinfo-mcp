@@ -27,5 +27,8 @@ export { refineNotes } from './refine.js';
 export type { NoteGroup, SeparateOptions } from './voices.js';
 export { separateVoices } from './voices.js';
 
+export type { LayerOptions, Layers } from './layers.js';
+export { DEFAULT_BASS_CEILING, filledLayers, splitLayers } from './layers.js';
+
 export type { ToScoreOptions, ToScoreResult, TrackReport } from './to-score.js';
 export { performanceToScore } from './to-score.js';

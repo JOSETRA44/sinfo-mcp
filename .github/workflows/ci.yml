@@ -6,6 +6,8 @@
 #                  compilado) en cada version de Node que declara `engines`.
 #   - sidecar:     pruebas del sidecar de Python, incluida una decodificacion
 #                  real de audio comprimido con el extra `decode`.
+#   - notes-resolution: el extra notes resuelve en Python 3.11 con numpy 1.x
+#                  y falla al resolver en 3.12 (solo metadatos, sin instalar).
 #   - integracion: el servidor compilado hablando con el sidecar instalado.
 #   - server-json: server.json contra el esquema oficial del registro MCP.
 #
@@ -71,6 +73,35 @@ jobs:
         run: python -m unittest discover -s sidecar/tests -v
       - name: El ejecutable instalado responde
         run: sinfo-mir describe
+
+  # Instalacion honesta del extra notes, sin instalar nada: `uv pip compile`
+  # solo resuelve metadatos (segundos, sin bajar TensorFlow). Comprueba lo que
+  # se midio el 2026-12-11: en 3.11 tiene que salir numpy 1.x (con numpy 2,
+  # TensorFlow 2.14 revienta al importar) y en 3.12 tiene que FALLAR al
+  # resolver, no instalarse y reventar despues.
+  notes-resolution:
+    name: Extra notes (resolucion de dependencias)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: python -m pip install "uv==0.13.14"
+      - name: En Python 3.11 resuelve, y con numpy 1.x
+        run: |
+          uv pip compile --python-version 3.11 --python-platform linux --extra notes \
+            sidecar/pyproject.toml -o notes-311.txt
+          grep -E '^numpy==1\.' notes-311.txt
+      - name: En Python 3.12 falla al resolver (no al importar)
+        run: |
+          if uv pip compile --python-version 3.12 --python-platform linux --extra notes \
+              sidecar/pyproject.toml -o /dev/null; then
+            echo "notes NO deberia resolver en Python 3.12"; exit 1
+          fi
 
   integration:
     name: Servidor + sidecar

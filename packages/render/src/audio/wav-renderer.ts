@@ -17,6 +17,7 @@ import type {
 import { getGroove, humanize, type PerformedNote } from '@sinfo/generate';
 import { readFile } from 'node:fs/promises';
 import { assignChannels } from '../midi/channels.js';
+import { resolveSoundfont } from './soundfont.js';
 
 /**
  * Sintesis a WAV con spessasynth_core.
@@ -34,7 +35,7 @@ import { assignChannels } from '../midi/channels.js';
 export class WavRenderer implements AudioRenderer {
   readonly formats: readonly ExportFormat[] = ['wav'];
 
-  private readonly soundfontPath: string | undefined;
+  private readonly soundfontChoice: string | null | undefined;
   /** El banco se lee y se analiza una sola vez: un SoundFont real pesa 30-140 MB. */
   private bank: Promise<LoadedBank> | null = null;
   /**
@@ -46,9 +47,10 @@ export class WavRenderer implements AudioRenderer {
   private readonly synths = new Map<number, Promise<SynthHandle>>();
 
   /**
-   * @param soundfontPath Ruta a un SoundFont. Omitir para tomar la de
-   *   `SINFO_SOUNDFONT`; pasar `null` para exigir el banco incorporado
-   *   IGNORANDO el entorno.
+   * @param soundfontPath Ruta a un SoundFont. Omitir para buscarlo solo: la
+   *   variable `SINFO_SOUNDFONT` y, si no esta, el descargado con
+   *   `sinfo-mcp soundfont`. Pasar `null` para exigir el banco incorporado
+   *   IGNORANDO ambos.
    *
    * La distincion entre omitir y `null` no es un capricho. Sin ella, el
    * comportamiento del banco incorporado no se puede probar en una maquina que
@@ -56,8 +58,9 @@ export class WavRenderer implements AudioRenderer {
    * ejecute, que es lo mismo que no probar nada.
    */
   constructor(soundfontPath?: string | null) {
-    this.soundfontPath =
-      soundfontPath === null ? undefined : (soundfontPath ?? process.env['SINFO_SOUNDFONT']);
+    // Se resuelve al cargar, no aqui: si alguien descarga el SoundFont con el
+    // servidor ya arrancado, el siguiente renderizador lo encuentra.
+    this.soundfontChoice = soundfontPath;
   }
 
   async render(score: Score, options: AudioRenderOptions = {}): Promise<RenderedArtifact> {
@@ -98,8 +101,8 @@ export class WavRenderer implements AudioRenderer {
           ? {
               warning:
                 'El audio ha salido en silencio. Casi siempre significa que el SoundFont no ' +
-                'tiene los instrumentos que pide la partitura. Instala uno General MIDI ' +
-                'completo y apuntalo con la variable SINFO_SOUNDFONT.',
+                'tiene los instrumentos que pide la partitura. Descarga el General MIDI libre ' +
+                'con `sinfo-mcp soundfont`, o apunta otro con la variable SINFO_SOUNDFONT.',
             }
           : {}),
       },
@@ -134,15 +137,18 @@ export class WavRenderer implements AudioRenderer {
     this.bank ??= (async () => {
       const { BasicSoundBank, SoundBankLoader } = await import('spessasynth_core');
 
+      const { path } = resolveSoundfont(this.soundfontChoice);
       let data: ArrayBuffer;
       let soundfont: string;
-      if (this.soundfontPath !== undefined) {
-        const file = await readFile(this.soundfontPath);
+      if (path !== undefined) {
+        const file = await readFile(path);
         data = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
-        soundfont = this.soundfontPath;
+        soundfont = path;
       } else {
         data = BasicSoundBank.getSampleSoundBankFile();
-        soundfont = 'incorporado (1 sonido; define SINFO_SOUNDFONT para oir la obra)';
+        soundfont =
+          'incorporado (1 sonido para todo: no suena a la obra). Descarga el SoundFont libre ' +
+          'con `sinfo-mcp soundfont` o define SINFO_SOUNDFONT';
       }
 
       return { bank: SoundBankLoader.fromArrayBuffer(data), soundfont };

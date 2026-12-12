@@ -1,5 +1,5 @@
 import type { Score } from '@sinfo/core';
-import { type Performance, noteCount } from '@sinfo/perform';
+import { type Performance, type TempoSource, noteCount } from '@sinfo/perform';
 import { type ToScoreOptions, type TrackReport, performanceToScore } from '@sinfo/transcribe';
 
 /**
@@ -19,6 +19,12 @@ export interface ImportSummary {
   readonly keyMargin: number;
   readonly timeSignature: string;
   readonly tempo: number;
+  /**
+   * De donde salio el tempo: `declared` (bpm de la persona), `detected`
+   * (seguidor de pulso), `source` (lo traia el archivo) o `assumed` (no habia
+   * nada y se supuso 120: el ritmo escrito no es de fiar).
+   */
+  readonly tempoSource: TempoSource;
   readonly measures: number;
   readonly notes: number;
   readonly parts: readonly TrackReport[];
@@ -54,6 +60,7 @@ export function importPerformance(
       keyMargin: round(result.key.margin),
       timeSignature: result.timeSignature.toString(),
       tempo: round(result.tempo),
+      tempoSource: result.tempoSource,
       measures: movement.timeline.measureNumberAt(movement.duration),
       notes: noteCount(performance),
       parts: result.tracks,

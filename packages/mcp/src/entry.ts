@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { DEFAULT_SOUNDFONT, type DownloadResult, downloadSoundfont } from '@sinfo/render';
 import { createServer } from './server.js';
 
 /**
@@ -16,12 +17,48 @@ export async function runStdioServer(): Promise<void> {
   process.stderr.write(`[sinfo-mcp] servidor listo en stdio\n`);
 }
 
-/** Lanza el servidor y convierte un fallo de arranque en codigo de salida. */
-export function startFromCommandLine(): void {
+/**
+ * Lanza el servidor, o el subcomando pedido, y convierte un fallo en codigo
+ * de salida. Sin argumentos es el servidor stdio, como siempre.
+ */
+export function startFromCommandLine(argv: readonly string[] = process.argv.slice(2)): void {
+  if (argv[0] === 'soundfont') {
+    soundfontCommand().catch((error: unknown) => {
+      process.stderr.write(`[sinfo-mcp] ${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    });
+    return;
+  }
   runStdioServer().catch((error: unknown) => {
     process.stderr.write(`[sinfo-mcp] fallo al arrancar: ${String(error)}\n`);
     process.exitCode = 1;
   });
+}
+
+/**
+ * `sinfo-mcp soundfont`: descarga el SoundFont General MIDI libre para que el
+ * WAV suene con instrumentos de verdad.
+ *
+ * Es un comando aparte y no algo que el servidor haga solo: traer 23 MB de
+ * internet tiene que ser una decision de quien lo ejecuta. Una vez descargado,
+ * el exportador WAV lo encuentra sin configurar nada.
+ */
+export async function soundfontCommand(
+  download: () => Promise<DownloadResult> = () => downloadSoundfont(),
+  write: (line: string) => void = (line) => process.stdout.write(`${line}\n`),
+): Promise<DownloadResult> {
+  write(`SoundFont: ${DEFAULT_SOUNDFONT.file} (${(DEFAULT_SOUNDFONT.bytes / 1e6).toFixed(1)} MB)`);
+  write(`Licencia ${DEFAULT_SOUNDFONT.license}: ${DEFAULT_SOUNDFONT.credit}.`);
+  write(`  ${DEFAULT_SOUNDFONT.licenseUrl}`);
+  write(`Origen: ${DEFAULT_SOUNDFONT.url}`);
+  const result = await download();
+  write(
+    result.reused
+      ? `Ya estaba descargado y verificado: ${result.path}`
+      : `Descargado y verificado (sha256 ${result.sha256}): ${result.path}`,
+  );
+  write('El export a WAV lo usara sin configurar nada (SINFO_SOUNDFONT, si la defines, manda).');
+  return result;
 }
 
 /**

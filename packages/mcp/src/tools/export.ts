@@ -15,7 +15,9 @@ export const exportScore = defineTool({
     'notacion quedo legible. "wav" sintetiza el audio para que lo escuche la persona.\n\n' +
     'El audio necesita un SoundFont General MIDI: sin el se usa un banco minimo de un solo ' +
     'sonido y el resultado no representa la obra. Se configura con la variable de entorno ' +
-    'SINFO_SOUNDFONT. Los formatos lilypond, abc y mp3 aun no tienen adaptador; si pides uno ' +
+    'SINFO_SOUNDFONT, o se usa solo el SoundFont libre que la persona descargue con ' +
+    '`sinfo-mcp soundfont`; si el WAV dice "incorporado", sugiereselo. Los formatos ' +
+    'lilypond, abc y mp3 aun no tienen adaptador; si pides uno ' +
     'que falta, el error te dice cuales hay disponibles ahora mismo.',
   inputSchema: {
     scoreId: scoreIdSchema,

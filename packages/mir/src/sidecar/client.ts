@@ -25,6 +25,11 @@ export interface SidecarCapability {
   readonly reason?: string | undefined;
   /** Orden exacta para instalar lo que falta. */
   readonly install?: string | undefined;
+  /**
+   * Cuanto se ha comprobado: `static` (modulos presentes y roturas conocidas,
+   * sin importar nada) o `import` (se importaron de verdad, con `verify`).
+   */
+  readonly check?: 'static' | 'import' | undefined;
 }
 
 export interface SidecarInfo {
@@ -32,6 +37,7 @@ export interface SidecarInfo {
   readonly version: string;
   readonly python: string;
   readonly platform: string;
+  readonly check?: 'static' | 'import' | undefined;
   readonly capabilities: readonly SidecarCapability[];
 }
 
@@ -66,6 +72,11 @@ interface Envelope {
 
 /** Tope corto para `describe`: si tarda mas, algo va mal y no vale la pena esperar. */
 const DESCRIBE_TIMEOUT = 20_000;
+/**
+ * Tope de `describe --verify`, que importa cada modelo de verdad. Medido el
+ * 2026-12-12 en una maquina de 1,5 CPU: 24 s con notes y beats instalados.
+ */
+const VERIFY_TIMEOUT = 180_000;
 const DEFAULT_TIMEOUT = 15 * 60_000;
 
 export class SidecarClient {
@@ -86,6 +97,26 @@ export class SidecarClient {
   async describe(): Promise<SidecarInfo | null> {
     const resolution = await this.resolve();
     return resolution.kind === 'ready' ? resolution.info : null;
+  }
+
+  /**
+   * Comprobacion a fondo: el sidecar importa cada modelo de verdad.
+   *
+   * `describe` solo mira que los paquetes esten y descarta las roturas
+   * conocidas, porque importar TensorFlow cuesta mas de diez segundos. Esto es
+   * lo que hay que pedir cuando algo dice estar disponible y falla al usarlo.
+   * No se cachea: quien lo pide quiere el estado de AHORA.
+   */
+  async verify(): Promise<SidecarInfo | null> {
+    const resolution = await this.resolve();
+    if (resolution.kind !== 'ready') return null;
+    const info = await this.execute(
+      resolution.command,
+      resolution.prefixArgs,
+      ['describe', '--verify'],
+      VERIFY_TIMEOUT,
+    );
+    return isInfo(info) ? info : null;
   }
 
   /** Capacidades disponibles ahora mismo, por nombre. */

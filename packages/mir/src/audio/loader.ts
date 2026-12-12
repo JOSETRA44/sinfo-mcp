@@ -7,19 +7,21 @@ import type {
   LoadPerformanceOptions,
   PerformanceCapability,
   PerformanceLoader,
+  StatusOptions,
 } from '@sinfo/engine';
 import {
   type BeatGrid,
   type Performance,
   type PerformanceTrack,
   type RawNote,
+  type TempoSource,
   clipDuration,
   clipLevel,
   createGrid,
   gridFromTempo,
 } from '@sinfo/perform';
 import { StageCache } from '../sidecar/cache.js';
-import { SidecarClient } from '../sidecar/client.js';
+import { type SidecarInfo, SidecarClient } from '../sidecar/client.js';
 import { fetchAudio, looksLikeUrl, urlIngestEnabled } from './url.js';
 import { SIDECAR_INSTALL } from '../sidecar/install.js';
 import { decodeWav } from './wav.js';
@@ -119,8 +121,8 @@ export class AudioFileLoader implements PerformanceLoader {
     return looksLikeUrl(path) || AUDIO_EXTENSIONS.has(extname(path).toLowerCase());
   }
 
-  async status(): Promise<Readonly<Record<string, unknown>>> {
-    const info = await this.sidecar.describe();
+  async status(options: StatusOptions = {}): Promise<Readonly<Record<string, unknown>>> {
+    const info = options.verify === true ? await this.sidecar.verify() : await this.sidecar.describe();
     const stages = (info?.capabilities ?? []).filter((entry) => entry.available).map((e) => e.name);
 
     return {
@@ -151,6 +153,9 @@ export class AudioFileLoader implements PerformanceLoader {
               installed: true,
               version: info.version,
               python: info.python,
+              // "static": paquetes presentes y roturas conocidas descartadas,
+              // sin importar nada. "import": cada modelo se importo de verdad.
+              check: info.check ?? 'static',
               capabilities: info.capabilities,
             },
       cache: await this.cache.stats(),
@@ -178,7 +183,8 @@ export class AudioFileLoader implements PerformanceLoader {
       );
     }
 
-    const stages = await this.sidecar.availableStages();
+    const info = await this.sidecar.describe();
+    const stages = availableStages(info);
     const name = options.name ?? downloadedTitle ?? basename(path);
 
     // Los comprimidos pasan antes por el sidecar. El WAV resultante se cachea,
@@ -228,10 +234,20 @@ export class AudioFileLoader implements PerformanceLoader {
     // original. Los modelos leen con las mismas librerias que fallaban con los
     // contenedores de las plataformas, asi que darles el original volveria a
     // estrellarse justo despues de haber resuelto el problema.
-    const grid = await this.buildGrid(wavPath, options.bpm, seconds, stages.includes('beats'));
+    const tempo = await this.buildGrid(wavPath, options.bpm, seconds, info);
+    const warnings = [...tempo.warnings];
 
     const separating =
       options.separateStems === true && polyphonic && stages.includes('separate');
+    if (options.separateStems === true && !separating) {
+      // Antes se ignoraba en silencio y salia la mezcla entera en una parte,
+      // sin que nadie supiera que la separacion no se habia hecho.
+      warnings.push(
+        'Se pidio separar en pistas (separateStems) y no se ha podido: ' +
+          missingStage(info, polyphonic ? 'separate' : 'notes') +
+          ' Se ha transcrito la mezcla entera.',
+      );
+    }
 
     const tracks = separating
       ? await this.tracksFromStems(wavPath, options.instrumentId)
@@ -240,6 +256,10 @@ export class AudioFileLoader implements PerformanceLoader {
             id: 'audio',
             name,
             ...(options.instrumentId === undefined ? {} : { instrumentId: options.instrumentId }),
+            // Polifonia sin instrumento declarado: es la cancion entera, varias
+            // fuentes en una pista. Con instrumento declarado (un piano solo),
+            // es un instrumento y se escribe como tal.
+            ...(polyphonic && options.instrumentId === undefined ? { mixture: true } : {}),
             notes: polyphonic
               ? await this.notesViaSidecar(wavPath, options.instrumentId)
               : segmentNotes(detectPitch(clip, rangeFor(options.instrumentId))),
@@ -248,7 +268,8 @@ export class AudioFileLoader implements PerformanceLoader {
 
     return {
       tracks,
-      ...(grid === undefined ? {} : { grid }),
+      ...(tempo.grid === undefined ? {} : { grid: tempo.grid, tempoSource: tempo.source }),
+      ...(warnings.length === 0 ? {} : { warnings }),
       source: {
         kind: 'audio',
         name,
@@ -364,31 +385,84 @@ export class AudioFileLoader implements PerformanceLoader {
    * Rejilla de pulso, por orden de fiabilidad.
    *
    * Lo que declara la persona manda sobre lo que detecta un modelo: si alguien
-   * sabe que grabo a 96, ese dato es mejor que cualquier estimacion. Solo si
-   * no lo dice se recurre al seguidor de pulso, y si tampoco lo hay se deja
-   * sin rejilla para que el ensamblador avise de que va a suponer una.
+   * sabe que grabo a 96, ese dato es mejor que cualquier estimacion. Si no lo
+   * dice, el seguidor de pulso es el camino POR DEFECTO. Y si tampoco lo hay,
+   * o falla, se deja sin rejilla —el ensamblador supondra un tempo— pero
+   * diciendo POR QUE, con la orden para arreglarlo.
+   *
+   * Que el seguidor falle no tumba la transcripcion: las notas siguen valiendo
+   * y un tempo supuesto y avisado es mejor que ninguna partitura.
    */
   private async buildGrid(
     path: string,
     bpm: number | undefined,
     seconds: number,
-    canTrack: boolean,
-  ): Promise<BeatGrid | undefined> {
-    if (bpm !== undefined) return gridFromTempo(bpm, seconds);
-    if (!canTrack) return undefined;
+    info: SidecarInfo | null,
+  ): Promise<{ grid?: BeatGrid; source?: TempoSource; warnings: string[] }> {
+    if (bpm !== undefined) return { grid: gridFromTempo(bpm, seconds), source: 'declared', warnings: [] };
 
-    const key = await this.cache.keyFor(path, 'beats');
-    const result = await this.cache.through(key, async () => {
-      return (await this.sidecar.invoke(['beats', '--input', path])) as {
-        beats?: number[];
-        downbeats?: number[];
+    if (!availableStages(info).includes('beats')) {
+      return {
+        warnings: [
+          'No se ha medido el tempo: ' + missingStage(info, 'beats') +
+            ' Pasa bpm si conoces el tempo de la grabacion.',
+        ],
       };
-    });
+    }
+
+    let result: { beats?: number[]; downbeats?: number[] };
+    try {
+      const key = await this.cache.keyFor(path, 'beats');
+      result = await this.cache.through(key, async () => {
+        return (await this.sidecar.invoke(['beats', '--input', path])) as {
+          beats?: number[];
+          downbeats?: number[];
+        };
+      });
+    } catch (error) {
+      return {
+        warnings: [
+          `El seguidor de pulso (Beat This!) fallo: ${error instanceof Error ? error.message : String(error)}. ` +
+            'Pasa bpm si conoces el tempo de la grabacion.',
+        ],
+      };
+    }
 
     const beats = result.beats ?? [];
-    if (beats.length < 2) return undefined;
-    return createGrid(beats, result.downbeats ?? []);
+    if (beats.length < 2) {
+      return {
+        warnings: [
+          `El seguidor de pulso solo encontro ${beats.length} pulso(s), insuficiente para medir ` +
+            'el tempo. Pasa bpm si lo conoces.',
+        ],
+      };
+    }
+    try {
+      return { grid: createGrid(beats, result.downbeats ?? []), source: 'detected', warnings: [] };
+    } catch (error) {
+      return {
+        warnings: [
+          `El seguidor de pulso devolvio una rejilla invalida (${error instanceof Error ? error.message : String(error)}). ` +
+            'Pasa bpm si conoces el tempo.',
+        ],
+      };
+    }
   }
+}
+
+function availableStages(info: SidecarInfo | null): string[] {
+  return (info?.capabilities ?? []).filter((entry) => entry.available).map((entry) => entry.name);
+}
+
+/** Por que falta una etapa y como se instala, en una frase para el aviso. */
+function missingStage(info: SidecarInfo | null, stage: string): string {
+  if (info === null) {
+    return `el sidecar sinfo-mir no esta instalado (\`${SIDECAR_INSTALL}\`).`;
+  }
+  const capability = info.capabilities.find((entry) => entry.name === stage);
+  const reason = capability?.reason ?? 'no aparece en el sidecar';
+  const install = capability?.install === undefined ? '' : ` Instalala con \`${capability.install}\`.`;
+  return `la etapa ${stage} del sidecar no esta disponible (${reason}).${install}`;
 }
 
 /**
