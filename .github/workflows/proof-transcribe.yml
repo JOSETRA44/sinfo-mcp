@@ -114,18 +114,44 @@ jobs:
           # Torch CPU primero, desde el indice CPU: el de PyPI arrastra CUDA
           # (gigabytes) y el runner no tiene GPU.
           python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.0"
-          python -m pip install "./sidecar[notes,beats]" yt-dlp
+          # yt-dlp[default] trae yt-dlp-ejs, el solucionador de retos JS que
+          # YouTube exige ahora; sin el, yt-dlp avisa de que no encuentra
+          # runtime JS y la descarga muere en el bloqueo anti-bot.
+          python -m pip install "./sidecar[notes,beats]" "yt-dlp[default]"
+          yt-dlp --version
           sinfo-mir describe
 
       - name: Descargar SOLO el fragmento y recortar duro a 20 s
         run: |
           mkdir -p proof-work
-          yt-dlp --no-playlist --no-progress \
-            --download-sections "*${FRAG_START}-${FRAG_END}" \
-            --force-keyframes-at-cuts \
-            -f "bestaudio/best" \
-            -o "proof-work/fragment.%(ext)s" \
-            "$INPUT_URL"
+          # YouTube bloquea las IP de los runners de GitHub con "Sign in to
+          # confirm you're not a bot". La via documentada sin cookies de
+          # ninguna cuenta: dar a yt-dlp un runtime JS (Node ya esta en el
+          # runner) para resolver el reto, y probar clientes alternativos
+          # del reproductor, que no reciben el mismo bloqueo que el web.
+          # Se intentan varias combinaciones en orden hasta que una baje.
+          descargado=""
+          for clientes in "tv,web_safari" "tv" "mweb,tv" "web_safari" "android_vr,tv" "ios,tv"; do
+            echo "== intento con player_client=${clientes} =="
+            rm -f proof-work/fragment.*
+            if yt-dlp --no-playlist --no-progress \
+                --js-runtimes node \
+                --extractor-args "youtube:player_client=${clientes}" \
+                --download-sections "*${FRAG_START}-${FRAG_END}" \
+                --force-keyframes-at-cuts \
+                -f "bestaudio/best" \
+                -o "proof-work/fragment.%(ext)s" \
+                "$INPUT_URL"; then
+              descargado="$clientes"
+              break
+            fi
+            echo "fallo con ${clientes}; probando la siguiente combinacion"
+          done
+          if [ -z "$descargado" ]; then
+            echo "ERROR: YouTube bloqueo todas las combinaciones de cliente desde este runner"
+            exit 1
+          fi
+          echo "descarga OK con player_client=${descargado}"
           ls -la proof-work/
           # Segundo recorte, duro e incondicional: a sinfo solo le llegan
           # como maximo 20 s de WAV, venga lo que venga de la descarga.
