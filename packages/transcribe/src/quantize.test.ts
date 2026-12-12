@@ -199,10 +199,17 @@ describe('quantize: politica de huecos', () => {
   });
 
   it('con legato no inventa nada sobre un silencio largo', () => {
-    // Alargar una nota dos compases no es interpretar, es inventar. Pero el
-    // hueco se cierra igual: la decision de escribir silencios es del
-    // ensamblador de la partitura, no de aqui.
+    // Alargar una nota dos compases no es interpretar, es inventar. Hasta el
+    // 2026-12-12 este test exigia lo contrario (que el hueco se cerrase y el
+    // ensamblador decidiera), pero el ensamblador nunca lo hacia: la nota
+    // salia de dos redondas. Ahora legato solo cierra huecos de hasta dos
+    // pulsos (`maxLegatoGap`).
     const result = quantize([atBeat(0, 1), atBeat(8, 1)], grid120, { gapPolicy: 'legato' });
-    expect(result.notes[0]?.duration.equals(Duration.of(2, 1))).toBe(true);
+    expect(result.notes[0]?.duration.equals(Duration.QUARTER)).toBe(true);
+  });
+
+  it('con beat completa el pulso de la nota y nada mas', () => {
+    const result = quantize([atBeat(0, 0.75), atBeat(3, 1)], grid120, { gapPolicy: 'beat' });
+    expect(result.notes[0]?.duration.equals(Duration.QUARTER)).toBe(true);
   });
 });

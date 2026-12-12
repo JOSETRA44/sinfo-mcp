@@ -2,6 +2,32 @@
 
 ## Sin publicar
 
+### Notas con su duración de verdad: menos silencios que nadie tocó (2026-12-12)
+
+Medido con la intro real de 20 s transcrita el 2026-12-11 (Basic Pitch y Beat This!, 112 negras por minuto): la partitura tenía **más silencios (165) que notas (118 ataques)**, 70 de ellos de semicorchea o menos. No eran pausas de la música. Un transcriptor de audio corta cada nota cuando su sonido decae, mucho antes de que el músico la suelte: el 78 % de las notas medían media parte o menos. Un bajo que toca negras salía como corchea con puntillo y silencio de semicorchea, compás tras compás.
+
+- Nueva política de huecos `gapPolicy: "beat"`, **por defecto al transcribir audio**: cada nota se alarga hasta el final de su pulso, o hasta la nota siguiente si llega antes. Desaparecen los silencios más cortos que un pulso; los de un pulso entero o más se quedan, porque esos sí suelen ser pausas. Un MIDI importado sigue con `"measured"` por defecto: ahí un silencio escrito significa algo.
+- Las tres políticas (`measured`, `beat`, `legato`) se aplican ahora **parte por parte**, después de repartir la mezcla en melodía, acompañamiento y bajo, y con el pulso del compás escrito. **Corrección:** antes `legato` se aplicaba sobre el flujo revuelto de la mezcla, así que la «nota siguiente» de una nota de la melodía solía ser un acorde del acompañamiento y el hueco de la melodía seguía abierto. Por eso en la prueba del PR #4 solo atenuaba el problema.
+- **Corrección:** `legato` ya no alarga una nota por encima de un silencio largo. Ahora cierra huecos de hasta dos pulsos (`maxLegatoGap`); antes una nota seguida de dos compases de silencio se escribía de dos redondas, aunque el comentario del código decía lo contrario.
+- La respuesta avisa de cuántas notas se alargaron y de cómo volver a lo medido (`gapPolicy: "measured"` en `transcribe_requantize`).
+- MusicXML: una voz secundaria que no toca nada en un compás ya no se escribe en ese compás. Antes sumaba un silencio de compás entero a un pentagrama que ya tenía los suyos.
+- **Corrección en `@sinfo/core`:** `TimeSignature.beatUnit` devolvía una corchea con puntillo en 6/8 (y en todo compás compuesto), en vez de la negra con puntillo que dice su documentación. Lo usaba también la generación de melodías para decidir qué tiempos son fuertes.
+
+Resultado sobre el mismo fragmento, contado en el MusicXML exportado (tres partes, 10 compases):
+
+| | Antes (`measured`) | Antes con `legato` | Ahora (`beat`, por defecto) | Ahora con `legato` |
+|---|---|---|---|---|
+| Silencios | 165 | 126 | 86 | 37 |
+| Silencios de semicorchea o menos | 70 | 46 | 23 | 8 |
+| Figuras de semicorchea o menos | 77 | 45 | 27 | 38 |
+| Ligaduras | 8 | 15 | 11 | 40 |
+| Símbolos por compás y parte | 9,7 | 8,5 | 7,1 | 6,3 |
+| Silencios en el bajo | 41 | 32 | 8 | 1 |
+
+Ninguna nota se pierde ni cambia de sitio: las 123 notas (parte, ataque y altura) son las mismas con las tres políticas. Lo que sigue pendiente: el acompañamiento conserva 52 silencios, la mitad en una segunda voz que aparece por solapes cortos; y hay notas dobladas a la octava con 80–120 ms de diferencia (sobre todo en el bajo) que el filtro de armónicos no ve porque solo compara ataques a menos de 60 ms. No se han tocado sin una referencia con la que medir si son ruido o música.
+
+### PR #4: arreglos de la prueba del 2026-12-11
+
 Arreglos de la prueba del 2026-12-11, cuando se transcribió de punta a punta un fragmento real de unos 20 s. Funcionó, pero la partitura todavía no se podía usar: tempo supuesto, una sola parte de piano con cuatro voces, un WAV de un solo sonido y una instalación del sidecar que solo funcionaba sabiendo trucos que no estaban escritos.
 
 ### Instalación del sidecar honesta

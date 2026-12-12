@@ -1,5 +1,6 @@
 import {
   Duration,
+  isRest,
   splitIntoMeasures,
   type Dynamic,
   type Instrument,
@@ -236,6 +237,13 @@ function writePart(xml: XmlWriter, part: PartLayout, layout: Layout): void {
         for (const [voiceIndex, voice] of voices.entries()) {
           const measure = voice.measures[index];
           if (!measure) continue;
+          // Una voz secundaria que calla el compas entero no se escribe: es
+          // lo que hace un copista, y MusicXML admite voces ausentes. Antes
+          // cada uno de esos compases sumaba silencios a un pentagrama que ya
+          // tenia los suyos (en un acompanamiento transcrito, un tercio de
+          // todos los silencios de la parte). La voz 1 si se escribe siempre:
+          // sin ella el compas quedaria vacio.
+          if (voiceIndex > 0 && measure.events.every((item) => isRest(item.event))) continue;
 
           // Cada voz adicional empieza otra vez desde el principio del compas,
           // asi que hay que rebobinar el reloj con `<backup>`.

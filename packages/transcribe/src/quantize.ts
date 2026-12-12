@@ -1,5 +1,6 @@
 import { Duration, invalid } from '@sinfo/core';
 import { type BeatGrid, type RawNote, nearestMidi, secondsToBeat } from '@sinfo/perform';
+import { fillGaps } from './gaps.js';
 
 /**
  * Cuantizacion ritmica guiada por el pulso detectado.
@@ -40,14 +41,19 @@ export interface QuantizeOptions {
   /** Coste de saltar entre binario y ternario (4 a 3). Deliberadamente alto. */
   readonly familySwitchPenalty?: number | undefined;
   /**
-   * Que hacer con los huecos entre una nota y la siguiente.
+   * Que hacer con los huecos entre una nota y la siguiente (ver `fillGaps`).
    *
-   * `measured` respeta el silencio medido: fiel a lo tocado, pero llena la
-   * partitura de silencios cortos que nadie escribiria. `legato` alarga cada
-   * nota hasta la siguiente: mas limpio de leer y casi siempre lo que el
-   * interprete queria decir, sobre todo en cuerda y viento.
+   * `measured` respeta el silencio medido: fiel a lo tocado, pero con audio
+   * llena la partitura de silencios cortos que nadie escribiria. `beat` alarga
+   * cada nota hasta el final de su pulso. `legato` ademas la alarga hasta la
+   * siguiente si el hueco no pasa de `maxLegatoGap` pulsos.
+   *
+   * Llamando a `quantize` directamente, por defecto `measured`. Desde
+   * `performanceToScore`, por defecto `beat` si la fuente es audio.
    */
-  readonly gapPolicy?: 'measured' | 'legato' | undefined;
+  readonly gapPolicy?: 'measured' | 'beat' | 'legato' | undefined;
+  /** Hueco maximo, en pulsos, que cierra `legato`. Dos por defecto. */
+  readonly maxLegatoGap?: number | undefined;
 }
 
 /** Una nota ya situada en tiempo exacto de partitura. */
@@ -266,7 +272,13 @@ export function quantize(
     });
   }
 
-  const finished = gapPolicy === 'legato' ? closeGaps(quantized) : quantized;
+  // Las posiciones cuentan desde el pulso 0 de la rejilla, asi que aqui "el
+  // final del pulso" es el de la rejilla. `performanceToScore` no pasa por
+  // esto: aplica la politica despues, parte por parte y con el compas puesto.
+  const finished = fillGaps(quantized, gapPolicy, {
+    beat: beatUnit,
+    maxLegatoGap: options.maxLegatoGap,
+  });
 
   return {
     notes: finished,
@@ -307,41 +319,4 @@ function transitionCost(
 ): number {
   if (previous === next) return 0;
   return isTernary(previous) === isTernary(next) ? switchPenalty : familySwitchPenalty;
-}
-
-/**
- * Alarga cada nota hasta el ataque siguiente, eliminando los silencios cortos.
- *
- * Solo se aplica al hueco que sigue a cada nota en el mismo flujo. Los
- * silencios largos —una entrada que espera dos compases— se conservan: alargar
- * ahi no seria interpretacion sino invencion.
- */
-function closeGaps(notes: readonly QuantizedNote[]): QuantizedNote[] {
-  const byPosition = [...notes].sort((a, b) => a.position.compare(b.position));
-  const result: QuantizedNote[] = [];
-  for (let i = 0; i < byPosition.length; i += 1) {
-    const note = byPosition[i];
-    if (note === undefined) continue;
-    const nextPosition = nextOnsetAfter(byPosition, i);
-    if (nextPosition === undefined) {
-      result.push(note);
-      continue;
-    }
-    const end = note.position.plus(note.duration);
-    const gap = nextPosition.minus(end);
-    const extended = gap.isNegative || gap.isZero ? note.duration : nextPosition.minus(note.position);
-    result.push({ ...note, duration: extended });
-  }
-  return result;
-}
-
-/** Primer ataque estrictamente posterior al de la nota `index`. */
-function nextOnsetAfter(notes: readonly QuantizedNote[], index: number): Duration | undefined {
-  const current = notes[index]?.position;
-  if (current === undefined) return undefined;
-  for (let i = index + 1; i < notes.length; i += 1) {
-    const candidate = notes[i]?.position;
-    if (candidate !== undefined && candidate.greaterThan(current)) return candidate;
-  }
-  return undefined;
 }

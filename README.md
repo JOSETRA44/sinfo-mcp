@@ -84,6 +84,7 @@ Al transcribir una canción:
 
 - **Tempo.** Con la etapa `beats` el pulso se mide por defecto (Beat This!) y llega a la partitura exportada: indicación metronómica y `<sound tempo>` en MusicXML, mapa de tempo en MIDI. La respuesta dice de dónde salió (`tempoSource`: `declared` si pasaste `bpm`, `detected`, o `assumed`). Sin la etapa, o si falla, se supone 120 y los avisos dicen por qué y cómo instalarla.
 - **Partes.** Sin separar en pistas, la mezcla se reparte en **Melodía** (la línea más aguda), **Acompañamiento** y **Bajo** (la más grave, hasta sol 2 / G3). Es una reducción por registro, no por instrumento, y la respuesta lo avisa; `splitLayers: false` la deja en una sola parte. Con la etapa `separate`, `separateStems: true` separa por fuentes, que es mejor.
+- **Duración de las notas.** Un transcriptor de audio corta cada nota cuando su sonido se apaga, mucho antes de que el músico la suelte: un bajo que toca negras sale como corchea con puntillo más un silencio de semicorchea. Por eso, con audio, cada nota se alarga hasta el final de su pulso (`gapPolicy: "beat"`, el valor por defecto): desaparecen los silencios cortos que solo eran la cola perdida de la nota, y se conservan los que ocupan un pulso entero o más. `"legato"` va más lejos (alarga hasta la nota siguiente si el hueco no pasa de dos pulsos; más limpio, pero con más ligaduras) y `"measured"` deja lo medido tal cual. Un MIDI importado usa `"measured"`, porque ahí un silencio escrito significa algo. Se puede cambiar sin volver a transcribir con `transcribe_requantize`.
 
 ## Flujo típico
 

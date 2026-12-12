@@ -61,7 +61,10 @@ export class TimeSignature {
   /** Figura que representa un pulso: negra en 4/4, negra con puntillo en 6/8. */
   get beatUnit(): Duration {
     const unit = Duration.of(1, this.denominator);
-    return this.isCompound ? unit.dotted() : unit;
+    // En compuesto el pulso agrupa TRES unidades: tres corcheas en 6/8, una
+    // negra con puntillo. Hasta el 2026-12-12 esto devolvia `unit.dotted()`,
+    // una corchea con puntillo (3/16), que no es el pulso de ningun compas.
+    return this.isCompound ? unit.times(3) : unit;
   }
 
   /** Pulsos reales por compas: 4 en 4/4, 2 en 6/8 (no 6). */
