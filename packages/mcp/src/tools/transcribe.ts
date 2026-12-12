@@ -6,13 +6,16 @@ import { defineTool } from './types.js';
 /** Opciones de cuantizacion, compartidas por importar y recuantizar. */
 const quantizeShape = {
   gapPolicy: z
-    .enum(['measured', 'legato'])
+    .enum(['measured', 'beat', 'legato'])
     .optional()
     .describe(
-      'Que hacer con los huecos entre notas. "measured" (por defecto) respeta el silencio ' +
-        'tal y como se toco: fiel, pero llena la partitura de silencios cortos que nadie ' +
-        'escribiria. "legato" alarga cada nota hasta la siguiente: mas limpio de leer y casi ' +
-        'siempre lo que el interprete queria decir, sobre todo en cuerda y viento.',
+      'Que hacer con los huecos entre una nota y la siguiente de la misma parte. Un ' +
+        'transcriptor de audio corta cada nota cuando su sonido decae, y escrito tal cual ' +
+        'salen silencios cortos que nadie escribiria. "beat" (por defecto con audio) alarga ' +
+        'cada nota hasta el final de su pulso: quita esos silencios y conserva los de un ' +
+        'pulso entero o mas. "legato" ademas la alarga hasta la siguiente si el hueco no pasa ' +
+        'de dos pulsos (mas limpio, con mas ligaduras). "measured" (por defecto con MIDI) ' +
+        'respeta lo medido.',
     ),
   subdivisions: z
     .array(z.int().min(1).max(32))
@@ -253,8 +256,8 @@ export const transcribeRequantize = defineTool({
     'devuelve un scoreId nuevo. No vuelve a tocar el disco.\n\n' +
     'Existe porque afinar una transcripcion es prueba y error: si salen tresillos donde ' +
     'esperabas semicorcheas, limita "subdivisions"; si la partitura esta plagada de silencios ' +
-    'diminutos, prueba gapPolicy "legato"; si las alteraciones estan escritas al reves, impon ' +
-    'la tonalidad.\n\n' +
+    'diminutos, prueba gapPolicy "legato" (o "measured" para ver lo medido); si las ' +
+    'alteraciones estan escritas al reves, impon la tonalidad.\n\n' +
     'La version anterior NO se borra, asi que puedes exportar las dos y compararlas. Solo ' +
     'funciona sobre partituras que vinieron de import_midi.',
   inputSchema: {
@@ -267,7 +270,7 @@ export const transcribeRequantize = defineTool({
 
 /** Traduce los argumentos planos de la herramienta a las opciones anidadas del motor. */
 function toOptions(args: {
-  gapPolicy?: 'measured' | 'legato' | undefined;
+  gapPolicy?: 'measured' | 'beat' | 'legato' | undefined;
   subdivisions?: number[] | undefined;
   complexityWeight?: number | undefined;
   maxVoices?: number | undefined;

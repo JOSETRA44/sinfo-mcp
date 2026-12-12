@@ -41,7 +41,7 @@ No es una conversión mecánica. El archivo trae tiempos medidos —y si se grab
 **Si algo no cuadra, no vuelvas a importar.** `transcribe_requantize` reaprovecha la lectura y prueba otros parámetros al instante, dejando viva la versión anterior para comparar:
 
 - Salen tresillos donde esperabas semicorcheas → `subdivisions: [1,2,4,8,16]`
-- La partitura está plagada de silencios diminutos → `gapPolicy: "legato"`
+- La partitura está plagada de silencios diminutos → `gapPolicy: "legato"` (con audio ya se usa `"beat"` por defecto, que completa el pulso de cada nota; `"measured"` enseña lo medido sin tocar)
 - Las alteraciones están escritas al revés → impón `key`
 - Un 6/8 salió como 3/4 → impón `timeSignature` (miden lo mismo; los tiempos fuertes no los distinguen)
 

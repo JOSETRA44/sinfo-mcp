@@ -380,6 +380,40 @@ describe('MusicXmlRenderer', () => {
       expect(measure).toContain('<voice>1</voice>');
       expect(measure).toContain('<voice>2</voice>');
     });
+
+    it('no escribe la voz secundaria en los compases en que calla entera', async () => {
+      // La voz 2 solo toca en el compas 2. En los compases 1 y 3, escribirla
+      // anadiria un silencio de compas entero encima de la voz 1.
+      const score = build((s) => {
+        const part = s.first.addPart('pno', INSTRUMENTS['piano']!);
+        part.mainVoice.append(...parseVoice('c5/w | d5/w | e5/w').events);
+        part.ensureVoice('lh').append(...parseVoice('r/w | c3/h e3/h | r/w').events);
+      });
+
+      const xml = await xmlOf(score);
+      expect(checkWellFormed(xml)).toBeNull();
+      const [first, second, third] = measuresOf(xml);
+      for (const silent of [first!, third!]) {
+        expect(silent).not.toContain('<voice>2</voice>');
+        expect(silent).not.toContain('<backup>');
+        expect(countOf(silent, /<rest/g)).toBe(0);
+      }
+      expect(second).toContain('<backup>');
+      expect(second).toContain('<voice>2</voice>');
+    });
+
+    it('la voz 1 se escribe aunque calle, para que el compas no quede vacio', async () => {
+      const score = build((s) => {
+        const part = s.first.addPart('pno', INSTRUMENTS['piano']!);
+        part.mainVoice.append(...parseVoice('r/w | c5/w').events);
+        part.ensureVoice('lh').append(...parseVoice('c3/w | r/w').events);
+      });
+
+      const [first] = measuresOf(await xmlOf(score));
+      expect(first).toContain('<voice>1</voice>');
+      expect(first).toContain('<rest');
+      expect(first).toContain('<voice>2</voice>');
+    });
   });
 
   describe('alineacion de las partes', () => {

@@ -12,6 +12,9 @@
 export type { QuantizeOptions, QuantizeResult, QuantizedNote } from './quantize.js';
 export { DEFAULT_SUBDIVISIONS, quantize } from './quantize.js';
 
+export type { GapNote, GapOptions, GapPolicy } from './gaps.js';
+export { DEFAULT_MAX_LEGATO_GAP, fillGaps } from './gaps.js';
+
 export type { KeyEstimate, WeightedPitch } from './key-estimate.js';
 export { estimateKey, pitchClassProfile } from './key-estimate.js';
 

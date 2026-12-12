@@ -23,6 +23,7 @@ import {
   gridFromTempo,
   performanceDuration,
 } from '@sinfo/perform';
+import { type GapPolicy, fillGaps } from './gaps.js';
 import { type KeyEstimate, type WeightedPitch, estimateKey } from './key-estimate.js';
 import { type LayerOptions, filledLayers, splitLayers } from './layers.js';
 import { type QuantizeOptions, type QuantizedNote, quantize } from './quantize.js';
@@ -52,6 +53,12 @@ export interface ToScoreOptions {
   readonly timeSignature?: TimeSignature | undefined;
   /** Instrumento para las pistas que no declaran ninguno. */
   readonly defaultInstrument?: string | undefined;
+  /**
+   * Cuantizacion. Su `gapPolicy` no se aplica al cuantizar sino aqui, parte
+   * por parte y ya con el compas puesto (ver `fillGaps`). Si falta: `beat`
+   * para audio, cuyos finales de nota no son fiables, y `measured` para todo
+   * lo demas (un MIDI exacto, donde un silencio escrito significa algo).
+   */
   readonly quantize?: QuantizeOptions | undefined;
   readonly separate?: SeparateOptions | undefined;
   /**
@@ -115,6 +122,13 @@ export function performanceToScore(
     );
   }
 
+  // ---- Huecos: se deciden por parte, no sobre el flujo cuantizado. En una
+  // mezcla, "la nota siguiente" del flujo casi siempre es de otra capa, y
+  // cerrar ahi el hueco no limpiaba la melodia ni el bajo.
+  const { gapPolicy: requestedGaps, ...quantizeOptions } = options.quantize ?? {};
+  const gapPolicy: GapPolicy =
+    requestedGaps ?? (performance.source?.kind === 'audio' ? 'beat' : 'measured');
+
   // ---- Depurar y cuantizar cada pista por separado.
   const quantized = performance.tracks.map((track) => {
     // La percusion no tiene armonicos ni registro que respetar: sus "alturas"
@@ -135,7 +149,7 @@ export function performanceToScore(
       }
     }
 
-    return { track, result: quantize(refined.notes, grid, options.quantize) };
+    return { track, result: quantize(refined.notes, grid, quantizeOptions) };
   });
 
   // ---- Mezclas: repartir por funcion antes de escribir. Va despues de
@@ -207,6 +221,7 @@ export function performanceToScore(
 
   const tracks: TrackReport[] = [];
   const used = new Set<string>();
+  let lengthened = 0;
 
   for (const { track, notes: trackNotes, meanDeviation, line, clefByRegister, maxVoices } of written) {
     const instrumentId = resolveInstrument(track, options.defaultInstrument);
@@ -217,9 +232,21 @@ export function performanceToScore(
     const partId = uniqueId(track.id || instrumentId, used);
     const part = movement.addPart(partId, instrument, track.name);
 
-    const shifted = offset.isZero
+    const shiftedRaw = offset.isZero
       ? trackNotes
       : trackNotes.map((item) => ({ ...item, position: item.position.minus(offset) }));
+    // Despues del desplazamiento por anacrusa, para que "el final del pulso"
+    // sea el del compas escrito. La percusion se deja como se midio.
+    const shifted =
+      track.isPercussion === true
+        ? shiftedRaw
+        : fillGaps(shiftedRaw, gapPolicy, {
+            beat: timeSignature.beatUnit,
+            maxLegatoGap: options.quantize?.maxLegatoGap,
+          });
+    if (shifted !== shiftedRaw) {
+      lengthened += shifted.filter((item, index) => item !== shiftedRaw[index]).length;
+    }
 
     // Un instrumento monofonico —o una capa que es una linea por definicion,
     // como la melodia o el bajo de una mezcla— no puede repartirse en varias
@@ -249,6 +276,19 @@ export function performanceToScore(
           'Suele indicar que la rejilla de pulso esta mal, no el cuantizador.',
       );
     }
+  }
+
+  if (lengthened > 0) {
+    const until =
+      gapPolicy === 'legato'
+        ? 'hasta la nota siguiente o el final de su pulso'
+        : 'hasta el final de su pulso';
+    const origin = requestedGaps === undefined ? ', por defecto con audio' : '';
+    warnings.push(
+      `${lengthened} notas alargadas ${until} (gapPolicy "${gapPolicy}"${origin}): ` +
+        'un transcriptor corta cada nota cuando su sonido decae, y escrita tal cual dejaba ' +
+        'silencios cortos que nadie toco. Para ver lo medido, gapPolicy "measured".',
+    );
   }
 
   return { score, key: estimated, timeSignature, tempo, tempoSource, tracks, warnings };
