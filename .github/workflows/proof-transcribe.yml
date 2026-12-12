@@ -1,0 +1,154 @@
+# Prueba manual de transcripcion: fragmento corto de audio -> partitura + WAV.
+#
+# Se lanza a mano (workflow_dispatch) con una URL y un fragmento. El limite
+# de 20 segundos esta IMPUESTO aqui, no por convencion: la duracion pedida
+# se recorta a 20 como maximo, yt-dlp descarga solo esa seccion, ffmpeg
+# vuelve a recortar duro a 20 s y ffprobe verifica que el WAV que entra a
+# sinfo no pasa de 20,5 s. Nada de canciones completas en el runner ni en
+# los artefactos.
+#
+# Eleccion de extras del sidecar: notes (Basic Pitch) + beats (Beat This!).
+# separate (Demucs) queda fuera de esta prueba: pesa gigabytes extra y en un
+# fragmento de 20 s la separacion en pistas no es lo que se quiere medir;
+# primero hay que ver que tal transcribe la mezcla tal cual.
+#
+# Seguridad: permisos de solo lectura, credenciales de git no persistidas y
+# acciones fijadas por SHA de commit (la etiqueta va en el comentario),
+# igual que ci.yml. Los inputs se pasan por variables de entorno, nunca
+# interpolados en el shell.
+name: Prueba de transcripcion (fragmento corto)
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'URL del audio/video (solo se descarga el fragmento)'
+        required: true
+        type: string
+      start_seconds:
+        description: 'Segundo de inicio del fragmento'
+        required: false
+        default: '0'
+        type: string
+      duration_seconds:
+        description: 'Duracion del fragmento en segundos (tope duro: 20)'
+        required: false
+        default: '20'
+        type: string
+      title:
+        description: 'Titulo para la partitura'
+        required: false
+        default: 'Fragmento transcrito'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-transcribe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  proof:
+    name: Transcribir fragmento (max 20 s) y exportar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      INPUT_URL: ${{ inputs.url }}
+      INPUT_START: ${{ inputs.start_seconds }}
+      INPUT_DURATION: ${{ inputs.duration_seconds }}
+      INPUT_TITLE: ${{ inputs.title }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validar inputs e imponer el tope de 20 s
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          url = os.environ['INPUT_URL'].strip()
+          if not url.startswith('https://'):
+              sys.exit('La URL debe ser https://')
+          try:
+              start = float(os.environ['INPUT_START'])
+              duration = float(os.environ['INPUT_DURATION'])
+          except ValueError:
+              sys.exit('start_seconds y duration_seconds deben ser numeros')
+          if start < 0:
+              sys.exit('start_seconds no puede ser negativo')
+          # Tope duro: nunca mas de 20 segundos, pida lo que se pida.
+          duration = min(max(duration, 1.0), 20.0)
+          end = start + duration
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write(f'FRAG_START={start:g}\nFRAG_END={end:g}\nFRAG_DURATION={duration:g}\n')
+          print(f'fragmento impuesto: {start:g}s a {end:g}s ({duration:g}s, tope 20s)')
+          PY
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # 3.11: la linea con mejor compatibilidad para basic-pitch/tensorflow.
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: sidecar/pyproject.toml
+
+      - name: Instalar ffmpeg y un SoundFont General MIDI
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fluid-soundfont-gm
+          ls -la /usr/share/sounds/sf2/
+
+      - name: Instalar dependencias de Node y compilar
+        run: |
+          npm ci
+          npm run build
+
+      - name: Instalar el sidecar (notes + beats, torch CPU)
+        run: |
+          python -m pip install --upgrade pip
+          # Torch CPU primero, desde el indice CPU: el de PyPI arrastra CUDA
+          # (gigabytes) y el runner no tiene GPU.
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.0"
+          python -m pip install "./sidecar[notes,beats]" yt-dlp
+          sinfo-mir describe
+
+      - name: Descargar SOLO el fragmento y recortar duro a 20 s
+        run: |
+          mkdir -p proof-work
+          yt-dlp --no-playlist --no-progress \
+            --download-sections "*${FRAG_START}-${FRAG_END}" \
+            --force-keyframes-at-cuts \
+            -f "bestaudio/best" \
+            -o "proof-work/fragment.%(ext)s" \
+            "$INPUT_URL"
+          ls -la proof-work/
+          # Segundo recorte, duro e incondicional: a sinfo solo le llegan
+          # como maximo 20 s de WAV, venga lo que venga de la descarga.
+          ffmpeg -y -v error -i proof-work/fragment.* -t 20 -ac 2 -ar 44100 proof-work/fragment.wav
+          rm -f proof-work/fragment.m4a proof-work/fragment.webm proof-work/fragment.mp3 proof-work/fragment.opus
+          DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 proof-work/fragment.wav)
+          echo "duracion del WAV que entra a sinfo: ${DUR}s"
+          python3 -c "import sys; d=float(sys.argv[1]); sys.exit(0 if d <= 20.5 else 'El fragmento supera los 20 s')" "$DUR"
+
+      - name: Transcribir con sinfo y exportar SVG/MusicXML/MIDI/WAV
+        env:
+          SINFO_OUT_DIR: proof-out
+          SINFO_SOUNDFONT: /usr/share/sounds/sf2/FluidR3_GM.sf2
+        run: |
+          node scripts/proof-transcribe.mjs proof-work/fragment.wav "$INPUT_TITLE" | tee proof-out-transcribe.log
+          mkdir -p proof-out
+          cp proof-out-transcribe.log proof-out/transcribe.log
+          find proof-out -type f -exec ls -la {} \;
+
+      - name: Subir artefactos (partitura, MIDI, WAV y metricas)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sinfo-proof
+          path: proof-out/
+          if-no-files-found: error
+          retention-days: 14
