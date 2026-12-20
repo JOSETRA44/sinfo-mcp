@@ -3,39 +3,60 @@
   "version": "0.1.0",
   "description": "Servidor MCP de composicion musical: forma, armonia, contrapunto y orquestacion para agentes de IA.",
   "license": "MIT",
+  "author": "JOSETRA44",
   "mcpName": "io.github.JOSETRA44/sinfo-mcp",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JOSETRA44/sinfo-mcp.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://github.com/JOSETRA44/sinfo-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/JOSETRA44/sinfo-mcp/issues"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=20.10.0"
+  },
   "bin": {
-    "sinfo-mcp": "./dist/cli.js"
+    "sinfo-mcp": "bundle/cli.js"
   },
   "exports": {
     ".": {
       "source": "./src/index.ts",
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./bundle/index.js",
+      "default": "./bundle/index.js"
     }
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "source": "./src/index.ts",
+  "main": "./bundle/index.js",
   "files": [
-    "dist",
+    "bundle",
     "skills"
   ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "scripts": {
     "build": "tsc --build",
+    "bundle": "node ../../scripts/bundle-mcp.mjs",
+    "prepack": "node ../../scripts/bundle-mcp.mjs && node ../../scripts/stage-package-docs.mjs",
     "start": "node dist/cli.js",
-    "inspect": "npx @modelcontextprotocol/inspector node dist/cli.js",
-    "postinstall": "node ../../scripts/postinstall.mjs || true"
+    "inspect": "npx @modelcontextprotocol/inspector node dist/cli.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
+    "midi-file": "^1.2.4",
+    "spessasynth_core": "^4.3.16",
+    "verovio": "^6.2.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
     "@sinfo/core": "0.1.0",
     "@sinfo/engine": "0.1.0",
-    "@sinfo/transcribe": "0.1.0",
-    "@sinfo/render": "0.1.0",
     "@sinfo/mir": "0.1.0",
-    "zod": "^4.4.3"
+    "@sinfo/render": "0.1.0",
+    "@sinfo/transcribe": "0.1.0"
   },
   "keywords": [
     "mcp",

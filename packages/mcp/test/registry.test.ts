@@ -93,7 +93,51 @@ describe('README', () => {
   });
 
   it('registra el ejecutable que declara el paquete', () => {
-    expect(pkg.bin['sinfo-mcp']).toBe('./dist/cli.js');
+    // El paquete publicado lleva el bundle (scripts/bundle-mcp.mjs), no `dist`:
+    // `dist` importa los @sinfo/* por nombre y esos no existen en npm.
+    expect(pkg.bin['sinfo-mcp']).toBe('bundle/cli.js');
+    expect(pkg.files).toContain('bundle');
+    expect(pkg.files).not.toContain('dist');
+    expect(readme).toContain('claude mcp add sinfo -- npx -y sinfo-mcp');
+    // Desde una copia del repositorio se sigue lanzando el `dist` compilado.
     expect(readme).toContain('claude mcp add sinfo -- node /ruta/a/sinfo-mcp/packages/mcp/dist/cli.js');
+  });
+
+  it('no dice que el paquete ya este en npm mientras la version no se haya publicado', () => {
+    // Se publica con una etiqueta v<version> (release.yml). Hasta entonces el
+    // README tiene que avisar de que la instalacion desde npm es la prevista.
+    expect(readme).toMatch(/todavía \*\*no está publicado en npm\*\*/);
+  });
+});
+
+describe('paquete npm', () => {
+  it('no depende de ningun @sinfo/*: van incrustados en el bundle', () => {
+    expect(Object.keys(pkg.dependencies).filter((name: string) => name.startsWith('@sinfo/'))).toEqual([]);
+  });
+
+  it('no ejecuta nada al instalarse', () => {
+    for (const script of ['preinstall', 'install', 'postinstall', 'prepare']) {
+      expect(pkg.scripts?.[script], script).toBeUndefined();
+    }
+  });
+
+  it('declara el repositorio, que npm exige para publicar con procedencia (provenance)', () => {
+    expect(pkg.repository.url).toBe('git+https://github.com/JOSETRA44/sinfo-mcp.git');
+    expect(pkg.repository.directory).toBe('packages/mcp');
+    expect(server.repository.url).toBe('https://github.com/JOSETRA44/sinfo-mcp');
+  });
+
+  it('declara las librerias de terceros que usan los paquetes internos', () => {
+    // El bundle deja fuera a los terceros; si un paquete interno usa uno que
+    // sinfo-mcp no declara, la instalacion del usuario no lo trae.
+    // scripts/bundle-mcp.mjs falla en ese caso; esto lo adelanta a los tests.
+    const internal = readdirSync(join(ROOT, 'packages')).filter((name) => name !== 'mcp');
+    for (const name of internal) {
+      const deps = json(`packages/${name}/package.json`).dependencies ?? {};
+      for (const dep of Object.keys(deps)) {
+        if (dep.startsWith('@sinfo/')) continue;
+        expect(pkg.dependencies[dep], `${dep} (de @sinfo/${name})`).toBe(deps[dep]);
+      }
+    }
   });
 });

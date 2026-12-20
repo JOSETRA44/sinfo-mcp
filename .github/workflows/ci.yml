@@ -10,6 +10,9 @@
 #                  y falla al resolver en 3.12 (solo metadatos, sin instalar).
 #   - integracion: el servidor compilado hablando con el sidecar instalado.
 #   - server-json: server.json contra el esquema oficial del registro MCP.
+#   - package:     el paquete npm tal como lo recibe un usuario: `npm pack`,
+#                  instalacion del tarball fuera del repositorio y sesion MCP
+#                  con el ejecutable instalado (scripts/verify-package.mjs).
 #
 # Seguridad: permisos de solo lectura, credenciales de git no persistidas y
 # acciones fijadas por SHA de commit (la etiqueta va en el comentario).
@@ -48,6 +51,27 @@ jobs:
         run: npm ci
       - name: Verificar (typecheck + tests + arquitectura + humo)
         run: npm run verify
+
+  package:
+    name: Paquete npm · Node ${{ matrix.node }} · pack + instalacion limpia
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # El minimo que declara engines y el que usa release.yml para publicar.
+        node: ['20', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: Empaquetar, instalar fuera del repo y hablar MCP con el instalado
+        run: npm run verify:package
 
   sidecar:
     name: Sidecar Python ${{ matrix.python }}

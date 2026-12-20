@@ -19,7 +19,20 @@ La partitura **vive en el servidor** entre llamadas, así que el agente puede re
 
 ## Instalación
 
-El paquete todavía **no está publicado en npm**: se instala desde este repositorio.
+El paquete todavía **no está publicado en npm**. Está preparado para publicarse como un único paquete, `sinfo-mcp`; cuando se publique, se instalará así:
+
+```bash
+npm install -g sinfo-mcp          # deja el comando sinfo-mcp en el PATH
+claude mcp add sinfo -- sinfo-mcp
+```
+
+o sin instalar nada a mano, dejando que el cliente lo descargue:
+
+```bash
+claude mcp add sinfo -- npx -y sinfo-mcp
+```
+
+Hasta entonces, `npx -y sinfo-mcp` **no** sirve: el nombre está libre en npm, y `npx -y` instalaría y ejecutaría sin preguntar lo que alguien publicara con él. Mientras tanto, se instala desde este repositorio:
 
 ```bash
 git clone https://github.com/JOSETRA44/sinfo-mcp.git
@@ -34,7 +47,9 @@ Registro en Claude Code (con la ruta absoluta de tu copia):
 claude mcp add sinfo -- node /ruta/a/sinfo-mcp/packages/mcp/dist/cli.js
 ```
 
-En otros clientes MCP, el servidor se lanza por stdio con el mismo comando: `node /ruta/a/sinfo-mcp/packages/mcp/dist/cli.js`. La ruta antigua `packages/mcp/dist/index.js` sigue funcionando.
+En otros clientes MCP, el servidor se lanza por stdio con el mismo comando: `node /ruta/a/sinfo-mcp/packages/mcp/dist/cli.js` (o `sinfo-mcp`, instalado desde npm). La ruta antigua `packages/mcp/dist/index.js` sigue funcionando. `sinfo-mcp --help` resume estos pasos.
+
+**Qué trae el paquete de npm.** Los ocho paquetes internos (`@sinfo/core`, `@sinfo/theory`… ver [Arquitectura](#arquitectura)) van incrustados en el propio `sinfo-mcp` (`bundle/`); npm solo instala las librerías de terceros: el SDK de MCP, zod, midi-file, spessasynth_core y Verovio (unos 63 MB en `node_modules`, 30 de ellos de Verovio). No ejecuta nada al instalarse. Lo que **no** trae: el SoundFont (`sinfo-mcp soundfont` lo descarga a propósito) ni el sidecar de Python (se instala aparte, ver más abajo). `npm run verify:package` empaqueta, instala el tarball en una carpeta temporal fuera del repositorio y habla MCP con él; el CI lo repite en cada cambio.
 
 ### Variables de entorno
 
@@ -57,13 +72,14 @@ El servidor expone 34 herramientas, pero el flujo correcto —planear la forma a
 npx skills add JOSETRA44/sinfo-mcp@sinfo-mcp
 ```
 
-No se instala sola al hacer `npm install`, a propósito: que instalar una dependencia cambie el comportamiento de tu agente debe ser una decisión tuya. El `postinstall` solo te recuerda el comando.
+No se instala sola al hacer `npm install`, a propósito: que instalar una dependencia cambie el comportamiento de tu agente debe ser una decisión tuya. El paquete de npm no ejecuta nada al instalarse; `sinfo-mcp --help` te recuerda el comando (en una copia del repositorio, `npm ci` lo imprime al terminar).
 
 ### Audio
 
 Para que el WAV suene a instrumentos hace falta un SoundFont General MIDI. Sin él se usa un banco de un solo sonido para todo, que sirve para comprobar que la cadena funciona y no para escuchar la obra. Descarga uno libre con:
 
 ```bash
+sinfo-mcp soundfont          # instalado desde npm
 npm run soundfont            # desde el repositorio (tras npm run build)
 # o: node packages/mcp/dist/cli.js soundfont
 ```
@@ -161,6 +177,8 @@ mcp  →  render / mir  →  engine  →  generate / transcribe  →  theory / p
 | `@sinfo/mir` | Adaptadores de entrada: lectura de MIDI, audio y cliente del sidecar de Python | core, theory, perform, transcribe, generate, engine |
 | `sinfo-mcp` | Herramientas MCP y raíz de composición | todos |
 
+Solo `sinfo-mcp` se publica. Los `@sinfo/*` son paquetes del workspace, no de npm: al empaquetar, `scripts/bundle-mcp.mjs` los incrusta en `sinfo-mcp` con esbuild y falla si queda alguna importación a `@sinfo/*` o una librería de terceros que `sinfo-mcp` no declare.
+
 `@sinfo/theory` tampoco tiene dependencias externas. El plan preveía apoyarse en `tonal`, pero esa librería trabaja con cadenas de texto (`"C#4"`, `"Cmaj7"`) y aquí todo son objetos que conservan la ortografía: cada conversión de ida y vuelta es un sitio donde Do♯ puede volver como Re♭. Un acorde es una tónica más un patrón de intervalos — sale más corto construirlo que traducirlo.
 
 Tres decisiones que sostienen el resto:
@@ -181,11 +199,13 @@ npm run verify     # tipos (código y tests) + tests + reglas de arquitectura + 
 
 Las reglas de `.dependency-cruiser.cjs` **fallan el build** si alguien invierte una dependencia o si `@sinfo/core` gana una dependencia externa. Están probadas inyectando violaciones deliberadas: una regla que nunca dispara no protege de nada.
 
-La prueba de humo (`npm run smoke`) arranca el servidor **compilado** por el mismo enlace que crea npm para el ejecutable, habla MCP con él como lo haría un cliente, escribe una partitura y comprueba que el MIDI exportado es válido.
+La prueba de humo (`npm run smoke`) arranca el servidor **compilado** por el mismo enlace que crea npm para el ejecutable, habla MCP con él como lo haría un cliente, escribe una partitura y comprueba que el MIDI, el SVG y el WAV exportados son válidos.
+
+`npm run verify:package` hace lo mismo con **el paquete de npm**: `npm pack`, instalación del tarball en una carpeta temporal fuera del repositorio (sin el workspace), comprobación de que no aparece ningún `@sinfo/*` ni ruta del repositorio, `initialize` + `tools/list` escritos a mano contra el ejecutable instalado (el número de herramientas tiene que ser el que dice este README) y la prueba de humo completa. `npm run check:version` comprueba que la versión es la misma en los 38 sitios que la llevan (paquetes, `server.json`, código, sidecar).
 
 El sidecar de Python tiene sus propias pruebas: `python -m unittest discover -s sidecar/tests -v`.
 
-La integración continua (`.github/workflows/ci.yml`) ejecuta todo esto en cada push y pull request, en Node 20, 22 y 24 y en Python 3.10 y 3.13, y valida `server.json` contra el esquema del registro MCP.
+La integración continua (`.github/workflows/ci.yml`) ejecuta todo esto en cada push y pull request, en Node 20, 22 y 24 y en Python 3.10 y 3.13, y valida `server.json` contra el esquema del registro MCP. Todo corre en Linux: en macOS y Windows no se ha probado.
 
 ## Armonía
 
@@ -241,7 +261,7 @@ Funciona hoy: estructura de obra y movimientos, plan formal, conjuntos predefini
 
 El MusicXML parte notas en las barras con ligaduras, escribe grupos irregulares con su corchete, declara la transposición de los instrumentos transpositores, usa `unpitched` en percusión y alinea todas las partes al mismo número de compases. Se ha comprobado abriéndolo en MuseScore.
 
-Previsto: exportación a LilyPond y ABC, y publicación en npm.
+Previsto: exportación a LilyPond y ABC, y publicación en npm. La publicación está preparada pero no hecha: `.github/workflows/release.yml` publica en npm (con procedencia, por *trusted publishing*) al empujar una etiqueta `v<versión>`.
 
 ## Autor y licencia
 

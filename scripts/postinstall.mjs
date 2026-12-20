@@ -10,6 +10,12 @@
  * suya, tomada a proposito.
  *
  * Asi que esto solo informa. El comando queda a un copiar y pegar.
+ *
+ * Solo corre en una COPIA DEL REPOSITORIO: lo lanza el `postinstall` del
+ * package.json raiz, que es privado y nunca se publica. El paquete de npm no
+ * ejecuta nada al instalarse (antes declaraba `node ../../scripts/... || true`,
+ * una ruta que no existe dentro del paquete y que el `|| true` habria
+ * silenciado); su equivalente alli es `sinfo-mcp --help`.
  */
 
 import { fileURLToPath } from 'node:url';

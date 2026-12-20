@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { isDirectRun, soundfontCommand } from './entry.js';
+import { helpText, isDirectRun, soundfontCommand } from './entry.js';
+import { SERVER_VERSION } from './server.js';
 
 /**
  * Las dos formas en que fallaba la deteccion anterior, que comparaba nombres
@@ -55,5 +56,17 @@ describe('sinfo-mcp soundfont', () => {
     expect(text).toContain('Frank Wen');
     expect(text).toContain('FluidR3Mono_License.md');
     expect(text).toContain('/home/x/.sinfo/soundfonts/FluidR3Mono_GM.sf3');
+  });
+});
+
+describe('sinfo-mcp --help', () => {
+  // Sustituye al aviso del postinstall, que el paquete publicado ya no tiene.
+  it('explica como registrar el servidor y como pedir la skill, sin rutas del repositorio', () => {
+    const text = helpText();
+    expect(text).toContain(SERVER_VERSION);
+    expect(text).toContain('claude mcp add sinfo -- sinfo-mcp');
+    expect(text).toContain('npx skills add JOSETRA44/sinfo-mcp@sinfo-mcp');
+    expect(text).toContain('sinfo-mcp soundfont');
+    expect(text).not.toMatch(/packages\/mcp\/dist/);
   });
 });

@@ -2,6 +2,19 @@
 
 ## Sin publicar
 
+### Listo para publicarse en npm como un solo paquete (2026-12-20)
+
+Hasta ahora `sinfo-mcp` no se podía instalar desde npm aunque se publicara: dependía de ocho paquetes `@sinfo/*` que no existen en npm (y el scope `@sinfo` es de otra persona). Medido: el tarball anterior, instalado en una carpeta limpia, fallaba con `E404 '@sinfo/core@0.1.0' is not in this registry`.
+
+- **Un solo paquete.** `scripts/bundle-mcp.mjs` incrusta con esbuild los `@sinfo/*` dentro de `sinfo-mcp` (`bundle/`) al empaquetar; las librerías de terceros (SDK de MCP, zod, midi-file, spessasynth_core, Verovio) siguen siendo dependencias normales. El empaquetado falla si queda una importación a `@sinfo/*` o una librería que `sinfo-mcp` no declara. Tarball: 7 archivos, unos 120 kB; instalado, unos 63 MB de `node_modules` (30 de Verovio).
+- **Sin `postinstall` en el paquete publicado.** El anterior (`node ../../scripts/postinstall.mjs || true`) apuntaba a una ruta que no existe dentro del paquete y el `|| true` lo habría ocultado. El aviso sigue al hacer `npm ci` en una copia del repositorio; en el paquete lo sustituye `sinfo-mcp --help` (y `--version`).
+- **Prueba del paquete real:** `npm run verify:package` empaqueta, instala el tarball en una carpeta temporal fuera del repositorio, comprueba que no aparece ningún `@sinfo/*`, habla MCP a mano con el ejecutable instalado (34 herramientas) y pasa la prueba de humo, que ahora exporta también SVG y WAV. Lo repite el CI en Node 20 y 24 (job `package`).
+- **Publicación preparada, no hecha:** `release.yml` publica en npm por *trusted publishing* (OIDC, con procedencia) al empujar una etiqueta `v<versión>`, tras repetir `verify` y `verify:package`. `npm run check:version` comprueba que la versión coincide en los 38 sitios que la llevan, y con la etiqueta al publicar.
+- `package.json` de `sinfo-mcp` declara `repository` (npm lo exige para la procedencia), `engines`, `homepage` y `bugs`. La librería se puede importar (`import { createServer } from 'sinfo-mcp'`), pero **sin tipos**: el bundle no trae `.d.ts`.
+- **Corrección:** `import_midi`, `import_audio` y `transcribe_requantize` exigían `key` y `timeSignature` por esquema aunque el código los trata como opcionales, así que por MCP rechazaban cualquier llamada que no se los inventara. Visto al probar el paquete instalado; ahora basta con la ruta.
+
+Sin verificar: macOS y Windows (todo se ha probado en Linux), y la instalación desde el registro de npm de verdad (solo desde el tarball).
+
 ### Notas con su duración de verdad: menos silencios que nadie tocó (2026-12-12)
 
 Medido con la intro real de 20 s transcrita el 2026-12-11 (Basic Pitch y Beat This!, 112 negras por minuto): la partitura tenía **más silencios (165) que notas (118 ataques)**, 70 de ellos de semicorchea o menos. No eran pausas de la música. Un transcriptor de audio corta cada nota cuando su sonido decae, mucho antes de que el músico la suelte: el 78 % de las notas medían media parte o menos. Un bajo que toca negras salía como corchea con puntillo y silencio de semicorchea, compás tras compás.

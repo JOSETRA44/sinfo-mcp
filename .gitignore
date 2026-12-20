@@ -30,3 +30,10 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+
+# Empaquetado npm de sinfo-mcp: se generan en `prepack` (scripts/bundle-mcp.mjs
+# y scripts/stage-package-docs.mjs), nunca se versionan.
+packages/mcp/bundle/
+packages/mcp/README.md
+packages/mcp/LICENSE
+*.tgz
