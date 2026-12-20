@@ -72,7 +72,7 @@ El servidor expone 34 herramientas, pero el flujo correcto —planear la forma a
 npx skills add JOSETRA44/sinfo-mcp@sinfo-mcp
 ```
 
-No se instala sola al hacer `npm install`, a propósito: que instalar una dependencia cambie el comportamiento de tu agente debe ser una decisión tuya. El paquete de npm no ejecuta nada al instalarse; `sinfo-mcp --help` te recuerda el comando (en una copia del repositorio, `npm ci` lo imprime al terminar).
+No se instala sola al hacer `npm install`, a propósito: que instalar una dependencia cambie el comportamiento de tu agente debe ser una decisión tuya. El paquete no ejecuta nada al instalarse; `sinfo-mcp --help` (o, desde el repositorio, `node packages/mcp/dist/cli.js --help`) te recuerda el comando.
 
 ### Audio
 

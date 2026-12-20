@@ -46,10 +46,11 @@ export function startFromCommandLine(argv: readonly string[] = process.argv.slic
 /**
  * Ayuda de `sinfo-mcp --help`.
  *
- * Sustituye al aviso que antes daba el `postinstall`: el paquete publicado no
+ * Sustituye al aviso que antes daba el `postinstall`, que se elimino: dentro
+ * del paquete publicado apuntaba a una ruta inexistente, y npm 7+ oculta la
+ * salida de los scripts de instalacion, asi que nadie lo leia. El paquete no
  * ejecuta nada al instalarse (un script de instalacion es justo lo que se
- * vigila en los ataques de cadena de suministro, y npm puede no ejecutarlo),
- * asi que los pasos siguientes se piden a proposito y no se cuelan solos.
+ * vigila en los ataques de cadena de suministro); los pasos se piden aqui.
  */
 export function helpText(): string {
   return [

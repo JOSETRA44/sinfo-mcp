@@ -21,8 +21,7 @@
     "verify:package": "node scripts/verify-package.mjs",
     "check:version": "node scripts/check-version.mjs",
     "soundfont": "node packages/mcp/dist/cli.js soundfont",
-    "verify": "npm run check:version && npm run typecheck && npm run test && npm run arch && npm run smoke",
-    "postinstall": "node scripts/postinstall.mjs"
+    "verify": "npm run check:version && npm run typecheck && npm run test && npm run arch && npm run smoke"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
