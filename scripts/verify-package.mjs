@@ -17,11 +17,13 @@
  *
  * Uso: node scripts/verify-package.mjs [--keep]
  *   --keep  no borra el directorio temporal (para inspeccionarlo).
+ *   SINFO_PACK_OUT=<dir>  copia ahi el tarball, solo si TODO pasa (el CI lo
+ *                         sube como artefacto: es el tarball verificado).
  *
  * No publica nada.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,10 +109,11 @@ function walk(directory) {
   return files;
 }
 
+let tarball;
 try {
   // 1. Empaquetar.
   const packed = JSON.parse(run(['pack', '-w', 'sinfo-mcp', '--pack-destination', work, '--json'], root).stdout)[0];
-  const tarball = join(work, packed.filename);
+  tarball = join(work, packed.filename);
   log(
     `tarball ${packed.filename}: ${(packed.size / 1024).toFixed(1)} kB comprimido, ` +
       `${(packed.unpackedSize / 1024).toFixed(1)} kB descomprimido, ${packed.entryCount} archivos`,
@@ -172,6 +175,12 @@ try {
   failures.push(String(error?.stack ?? error));
   log(`FALLO ${String(error?.stack ?? error)}`);
 } finally {
+  const out = process.env.SINFO_PACK_OUT;
+  if (out && failures.length === 0 && tarball !== undefined) {
+    mkdirSync(out, { recursive: true });
+    copyFileSync(tarball, join(out, tarball.split(/[\\/]/).pop()));
+    log(`tarball verificado copiado a ${out}`);
+  }
   if (keep) log(`directorio conservado: ${work}`);
   else rmSync(work, { recursive: true, force: true });
 }

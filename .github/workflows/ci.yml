@@ -72,6 +72,19 @@ jobs:
       - run: npm ci
       - name: Empaquetar, instalar fuera del repo y hablar MCP con el instalado
         run: npm run verify:package
+        env:
+          SINFO_PACK_OUT: ${{ runner.temp }}/tarball
+      # El tarball que acaba de pasar la prueba, para poder publicar a mano
+      # exactamente ese archivo (la primera publicacion de un nombre nuevo no
+      # puede ir por trusted publishing: npm exige que el paquete exista).
+      - name: Guardar el tarball verificado
+        if: matrix.node == '24'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sinfo-mcp-tarball
+          path: ${{ runner.temp }}/tarball/*.tgz
+          if-no-files-found: error
+          retention-days: 30
 
   sidecar:
     name: Sidecar Python ${{ matrix.python }}
