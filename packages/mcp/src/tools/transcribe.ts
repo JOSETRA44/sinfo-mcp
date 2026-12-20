@@ -79,12 +79,12 @@ const quantizeShape = {
         'debajo de un acompanamiento agudo, cae en el acompanamiento. Desactivalo para ver la ' +
         'mezcla en una sola parte. No afecta a pistas de un instrumento declarado ni a stems.',
     ),
-  key: keySchema.describe(
+  key: keySchema.optional().describe(
     'Impone la tonalidad en vez de estimarla. Util cuando la estimacion sale con poca ' +
       'correlacion o confunde una tonalidad con su relativa: cambia como se escriben las ' +
       'alteraciones, no que notas suenan.',
   ),
-  timeSignature: timeSignatureSchema.describe(
+  timeSignature: timeSignatureSchema.optional().describe(
     'Impone el compas en vez de deducirlo. Necesario para distinguir 6/8 de 3/4, que miden ' +
       'lo mismo y no se pueden separar mirando solo los tiempos fuertes.',
   ),
