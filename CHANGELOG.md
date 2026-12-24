@@ -2,6 +2,15 @@
 
 ## Sin publicar
 
+### Probado en Windows y macOS, no solo en Linux (2026-12-23)
+
+El CI corre ahora `npm run verify`, `npm run verify:package` (instalación limpia del tarball), las pruebas del sidecar y la integración servidor + sidecar también en `windows-latest` y `macos-latest`; la tabla del README dice qué versión corre dónde. Errores de portabilidad corregidos en la raíz:
+
+- **Sidecar en Windows: el JSON salía en la página de códigos de la consola, no en UTF-8.** Python codifica stdout por tubería con cp1252 en Windows y el servidor lee UTF-8: una ruta con tildes (`C:\Users\José\…`, de donde cuelga la caché) llegaba corrompida y el archivo de resultado no se encontraba, y un carácter fuera de cp1252 (`曲.wav`) tumbaba el proceso a mitad del JSON. `sinfo-mir` fuerza ahora UTF-8 en stdout. Regresión en `sidecar/tests/test_cli.py` (reproduce Windows en cualquier sistema con `PYTHONIOENCODING=cp1252`).
+- **`verify:package` en Windows:** lanzaba con `node` el `.bin/sinfo-mcp` sin extensión, que en Windows es un script de sh (npm crea lanzadores `.cmd`, no enlaces); ahora usa `sinfo-mcp.cmd`, como `npx` y los clientes MCP. Daba por «dentro del repositorio» la carpeta temporal cuando estaba en otra unidad (`D:` frente a `C:`), y partía en dos las rutas con espacios al pasarlas a `npm.cmd`.
+- **Saltos de línea:** `.gitattributes` fija LF. Con el `core.autocrlf=true` habitual en Windows, el clon convertía a CRLF la skill y el README, las pruebas que los leen dejaban de reconocerlos y un `npm pack` hecho desde Windows publicaría la skill con CRLF.
+- Las pruebas del sidecar vaciaban el entorno del proceso hijo, y en Windows Python no arranca sin `SYSTEMROOT`.
+
 ### Listo para publicarse en npm como un solo paquete (2026-12-20)
 
 Hasta ahora `sinfo-mcp` no se podía instalar desde npm aunque se publicara: dependía de ocho paquetes `@sinfo/*` que no existen en npm (y el scope `@sinfo` es de otra persona). Medido: el tarball anterior, instalado en una carpeta limpia, fallaba con `E404 '@sinfo/core@0.1.0' is not in this registry`.
@@ -13,7 +22,7 @@ Hasta ahora `sinfo-mcp` no se podía instalar desde npm aunque se publicara: dep
 - `package.json` de `sinfo-mcp` declara `repository` (npm lo exige para la procedencia), `engines`, `homepage` y `bugs`. La librería se puede importar (`import { createServer } from 'sinfo-mcp'`), pero **sin tipos**: el bundle no trae `.d.ts`.
 - **Corrección:** `import_midi`, `import_audio` y `transcribe_requantize` exigían `key` y `timeSignature` por esquema aunque el código los trata como opcionales, así que por MCP rechazaban cualquier llamada que no se los inventara. Visto al probar el paquete instalado; ahora basta con la ruta.
 
-Sin verificar: macOS y Windows (todo se ha probado en Linux), y la instalación desde el registro de npm de verdad (solo desde el tarball).
+Sin verificar: la instalación desde el registro de npm de verdad (solo desde el tarball). macOS y Windows, que aquí figuraban sin probar, los cubre ahora el CI (sección anterior).
 
 ### Notas con su duración de verdad: menos silencios que nadie tocó (2026-12-12)
 

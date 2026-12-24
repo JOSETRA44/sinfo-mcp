@@ -205,7 +205,17 @@ La prueba de humo (`npm run smoke`) arranca el servidor **compilado** por el mis
 
 El sidecar de Python tiene sus propias pruebas: `python -m unittest discover -s sidecar/tests -v`.
 
-La integración continua (`.github/workflows/ci.yml`) ejecuta todo esto en cada push y pull request, en Node 20, 22 y 24 y en Python 3.10 y 3.13, y valida `server.json` contra el esquema del registro MCP. Todo corre en Linux: en macOS y Windows no se ha probado.
+La integración continua (`.github/workflows/ci.yml`) ejecuta todo esto en cada push y pull request y valida `server.json` contra el esquema del registro MCP. Lo que corre en cada sistema:
+
+| Comprobación | Linux | Windows | macOS |
+|---|---|---|---|
+| `npm run verify` | Node 20, 22, 24 | Node 20, 24 | Node 20, 24 |
+| `npm run verify:package` (instalación limpia del tarball) | Node 20, 24 | Node 20, 24 | Node 20, 24 |
+| Pruebas del sidecar con el extra `decode` | Python 3.10, 3.13 | Python 3.13 | Python 3.13 |
+| Servidor compilado + sidecar instalado (`sinfo-mir` en el PATH) | sí | sí | sí |
+| Resolución del extra `notes` y esquema de `server.json` | sí | — | — |
+
+Las dos últimas comprobaciones solo corren en Linux porque no ejecutan nada del producto: la primera resuelve metadatos de dependencias para Linux a propósito y la segunda valida un JSON. Los modelos pesados del sidecar (`notes` con TensorFlow, `beats` y `separate` con torch) no se instalan en el CI en **ningún** sistema: lo que se prueba es que su ausencia se declara bien, no su inferencia.
 
 ## Armonía
 

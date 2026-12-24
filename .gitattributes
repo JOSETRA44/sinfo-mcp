@@ -1,0 +1,10 @@
+# Saltos de linea LF en todas las plataformas.
+#
+# El git de los runners de Windows (y el de muchos usuarios) trae
+# core.autocrlf=true: sin esto, un clon en Windows convierte a CRLF el README,
+# la skill y los fuentes. Las pruebas que leen esos archivos (frontmatter de
+# SKILL.md, tabla de variables del README) dejaban de reconocerlos, y un
+# `npm pack` hecho desde Windows publicaria la skill con CRLF. El repositorio
+# ya esta entero en LF; esto lo mantiene asi al hacer checkout en cualquier
+# sistema.
+* text=auto eol=lf

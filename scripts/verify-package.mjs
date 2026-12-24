@@ -23,12 +23,16 @@
  * No publica nada.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
+// resolve() quita el separador final en cualquier sistema (antes solo se
+// quitaba `/`, y en Windows quedaba `D:\...\sinfo-mcp\`).
+const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const windows = process.platform === 'win32';
 const keep = process.argv.includes('--keep');
 const work = mkdtempSync(join(tmpdir(), 'sinfo-pack-'));
 const failures = [];
@@ -41,19 +45,48 @@ const check = (condition, message) => {
 // Las variables npm_* de un `npm run` envolvente (workspace, prefix, etc.)
 // no deben filtrarse a la instalacion limpia.
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_/i.test(key)));
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const npm = windows ? 'npm.cmd' : 'npm';
+
+/**
+ * Argumento para la linea de cmd.exe. En Windows un `.cmd` solo se puede
+ * lanzar con `shell: true` (Node lo exige desde la CVE-2024-27980), y entonces
+ * los argumentos se pegan sin comillas: una ruta temporal con espacios
+ * (`C:\Users\Jose Luis\AppData\...`) se partia en dos.
+ */
+const shellArg = (arg) => (windows && /[\s"&|<>^()]/.test(arg) ? `"${arg.replace(/"/g, '""')}"` : arg);
 
 function run(args, cwd) {
-  const result = spawnSync(npm, args, { cwd, env: cleanEnv, encoding: 'utf8', shell: process.platform === 'win32' });
+  const result = spawnSync(npm, args.map(shellArg), { cwd, env: cleanEnv, encoding: 'utf8', shell: windows });
   if (result.status !== 0) {
     throw new Error(`npm ${args.join(' ')} fallo (${result.status}):\n${result.stdout}\n${result.stderr}`);
   }
   return result;
 }
 
+/**
+ * Lanza el ejecutable que creo npm como lo lanzaria el sistema. En Linux y
+ * macOS `.bin/sinfo-mcp` es un enlace al bundle; en Windows npm no crea
+ * enlaces sino lanzadores (`sinfo-mcp.cmd`, `.ps1` y un script de sh sin
+ * extension que `node` no puede ejecutar), y lo que usan `npx` y los clientes
+ * MCP es el `.cmd`.
+ */
+function launchBin(bin, options) {
+  return windows ? spawn(shellArg(bin), [], { ...options, shell: true }) : spawn(process.execPath, [bin], options);
+}
+
+/** Cierra stdin y espera la salida; en Windows matar el cmd.exe no mata al node hijo. */
+async function stop(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, 'exit');
+  child.stdin.end();
+  const timer = setTimeout(() => child.kill(), 5_000);
+  await exited;
+  clearTimeout(timer);
+}
+
 /** Sesion MCP minima escrita a mano: JSON-RPC por lineas sobre stdio. */
 async function handshake(bin) {
-  const child = spawn(process.execPath, [bin], {
+  const child = launchBin(bin, {
     cwd: work,
     env: { ...cleanEnv, SINFO_OUT_DIR: join(work, 'out'), SINFO_CACHE_DIR: join(work, 'cache') },
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -94,7 +127,7 @@ async function handshake(bin) {
     const list = await request('tools/list', {});
     return { init, list, stderr };
   } finally {
-    child.kill();
+    await stop(child);
   }
 }
 
@@ -134,7 +167,10 @@ try {
   run(['install', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock', tarball], app);
   const installed = join(app, 'node_modules', 'sinfo-mcp');
   check(existsSync(installed), `instalado en ${installed}`);
-  check(!relative(root, app).match(/^[^.]/), 'el directorio de instalacion esta fuera del repositorio');
+  // Fuera = la ruta relativa sube (`..`) o ni siquiera existe (otra unidad en
+  // Windows: el repo en D:, el temporal en C:, y relative() devuelve `C:\...`).
+  const fromRoot = relative(root, app);
+  check(fromRoot.startsWith('..') || isAbsolute(fromRoot), 'el directorio de instalacion esta fuera del repositorio');
 
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
   const deps = Object.keys(manifest.dependencies ?? {});
@@ -144,15 +180,16 @@ try {
 
   // 4. Nada de @sinfo/* ni rutas del repositorio.
   check(!existsSync(join(app, 'node_modules', '@sinfo')), 'no se instalo ningun paquete @sinfo/*');
+  const rootForms = [...new Set([root, root.replaceAll('\\', '/')])];
   const mentions = walk(installed).filter((file) => {
     const text = readFileSync(file, 'utf8');
-    return text.includes(root) || /from ["']@sinfo\//.test(text) || /import\(["']@sinfo\//.test(text);
+    return rootForms.some((form) => text.includes(form)) || /from ["']@sinfo\//.test(text) || /import\(["']@sinfo\//.test(text);
   });
   check(mentions.length === 0, `ningun archivo instalado menciona el repo ni importa @sinfo/* (${mentions.join(', ') || 'ninguno'})`);
 
   // 5. Handshake MCP a mano con el ejecutable que creo npm.
-  const bin = join(app, 'node_modules', '.bin', 'sinfo-mcp');
-  check(existsSync(bin), 'npm creo el enlace node_modules/.bin/sinfo-mcp');
+  const bin = join(app, 'node_modules', '.bin', windows ? 'sinfo-mcp.cmd' : 'sinfo-mcp');
+  check(existsSync(bin), `npm creo el ejecutable ${relative(app, bin)}`);
   const { init, list } = await handshake(bin);
   const info = init.result?.serverInfo;
   log(`initialize -> ${JSON.stringify({ protocolVersion: init.result?.protocolVersion, serverInfo: info })}`);
@@ -182,7 +219,8 @@ try {
     log(`tarball verificado copiado a ${out}`);
   }
   if (keep) log(`directorio conservado: ${work}`);
-  else rmSync(work, { recursive: true, force: true });
+  // Reintentos: en Windows un proceso recien cerrado puede retener la carpeta.
+  else rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
 
 if (failures.length > 0) {

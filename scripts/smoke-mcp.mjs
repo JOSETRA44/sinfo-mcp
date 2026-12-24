@@ -35,7 +35,12 @@ const index = join(dist, 'index.js');
 // repositorio, o la libreria del paquete instalado (bundle/index.js).
 const catalog = packageDir === undefined ? join(dist, 'tools/index.js') : index;
 // Enlace de bin: el que creo npm al instalar, o uno hecho aqui para el repo.
-const npmBin = packageDir === undefined ? undefined : join(packageDir, '..', '.bin', 'sinfo-mcp');
+// En Windows npm no crea enlaces sino lanzadores, y el que usan `npx` y los
+// clientes MCP es `sinfo-mcp.cmd` (el `sinfo-mcp` sin extension es un script
+// de sh que node no puede ejecutar).
+const windows = process.platform === 'win32';
+const npmBin =
+  packageDir === undefined ? undefined : join(packageDir, '..', '.bin', windows ? 'sinfo-mcp.cmd' : 'sinfo-mcp');
 
 if (!existsSync(cli)) {
   console.error(
@@ -60,11 +65,16 @@ const check = (condition, message) => {
   }
 };
 
-/** Abre una sesion MCP contra `entry` lanzado con node. */
+/**
+ * Abre una sesion MCP contra `entry` lanzado con node, o contra el lanzador
+ * `.cmd` de npm tal cual (el SDK lo arranca con cross-spawn, como en Windows
+ * lo arrancaria cualquier cliente MCP).
+ */
 async function connect(entry) {
+  const launcher = entry.toLowerCase().endsWith('.cmd');
   const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [entry],
+    command: launcher ? entry : process.execPath,
+    args: launcher ? [] : [entry],
     env: {
       ...process.env,
       SINFO_OUT_DIR: join(work, 'out'),
@@ -187,7 +197,8 @@ try {
   failures.push(String(error?.stack ?? error));
   console.error(`[smoke] FALLO ${String(error?.stack ?? error)}`);
 } finally {
-  rmSync(work, { recursive: true, force: true });
+  // Reintentos: en Windows un proceso recien cerrado puede retener la carpeta.
+  rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
 
 if (failures.length > 0) {

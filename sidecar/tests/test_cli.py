@@ -25,19 +25,33 @@ SIDECAR = Path(__file__).resolve().parents[1]
 SRC = SIDECAR / "src"
 
 
-def run_cli(*args: str, before: Path | None = None) -> tuple[int, dict]:
+def run_cli(
+    *args: str, before: Path | None = None, env: dict[str, str] | None = None
+) -> tuple[int, dict]:
     """Lanza el CLI como lo hace el servidor: un proceso, una linea de JSON.
 
     `before` antepone una carpeta al PYTHONPATH: es como se simula un entorno
-    con paquetes rotos sin instalar nada de verdad.
+    con paquetes rotos sin instalar nada de verdad. `env` anade variables.
+
+    La salida se lee como UTF-8, igual que la lee el lado TypeScript, y no con
+    la codificacion del sistema (en Windows, cp1252).
     """
     path = str(SRC) if before is None else f"{before}{os.pathsep}{SRC}"
+    child_env = {"PYTHONPATH": path, "PATH": ""}
+    # En Windows, Python no arranca sin SYSTEMROOT (lo necesita para inicializar
+    # el generador aleatorio); vaciar el entorno no puede quitarselo.
+    if "SYSTEMROOT" in os.environ:
+        child_env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    child_env.update(env or {})
     completed = subprocess.run(
         [sys.executable, "-m", "sinfo_mir.cli", *args],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        # Bytes que no sean UTF-8 se ven como U+FFFD y fallan la comparacion,
+        # en vez de reventar dentro de subprocess.
+        errors="replace",
         timeout=120,
-        env={"PYTHONPATH": path, "PATH": ""},
+        env=child_env,
         check=False,
     )
     lines = [line for line in completed.stdout.splitlines() if line.strip()]
@@ -280,6 +294,27 @@ class ErrorContractTest(unittest.TestCase):
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"]["code"], "CAPABILITY_MISSING")
         self.assertIn("install", payload["error"])
+
+    def test_el_json_sale_en_utf8_aunque_la_consola_no_lo_sea(self) -> None:
+        # Lo que pasa en Windows: stdout por tuberia usa la pagina de codigos
+        # del sistema. PYTHONIOENCODING=cp1252 lo reproduce en cualquier
+        # plataforma. Antes, "José" llegaba corrompido al lado TypeScript y
+        # "曲" (fuera de cp1252) tumbaba el proceso sin escribir el JSON.
+        with tempfile.TemporaryDirectory() as directory:
+            root = fake_environment(
+                Path(directory) / "env",
+                modules={"soundfile": "", "numpy": "", "av": ""},
+                versions={},
+            )
+            missing = str(Path(directory) / "José" / "曲.wav")
+            code, payload = run_cli(
+                "decode", "--input", missing, "--out", str(Path(directory) / "b.wav"),
+                before=root,
+                env={"PYTHONIOENCODING": "cp1252"},
+            )
+        self.assertEqual(code, 2)
+        self.assertEqual(payload["error"]["code"], "INPUT_NOT_FOUND")
+        self.assertEqual(payload["error"]["path"], missing)
 
 
 @unittest.skipUnless(has("av", "soundfile", "numpy"), "requiere el extra decode")

@@ -14,6 +14,16 @@
 #                  instalacion del tarball fuera del repositorio y sesion MCP
 #                  con el ejecutable instalado (scripts/verify-package.mjs).
 #
+# Plataformas: node, package, sidecar e integracion corren en Linux, Windows y
+# macOS. En Windows y macOS se prueban el minimo de engines (Node 20) y el de
+# publicar (24), y la Python actual (3.13); la matriz completa de versiones
+# queda en Linux. notes-resolution y server-json solo corren en Linux porque
+# no ejecutan nada del producto: el primero resuelve metadatos para
+# `--python-platform linux` a proposito (lo que se midio el 2026-12-11) y el
+# segundo valida un JSON. Los modelos pesados del sidecar (notes con
+# TensorFlow, beats y separate con torch) no se instalan en ninguna
+# plataforma: el CI prueba su ausencia honesta, no su inferencia.
+#
 # Seguridad: permisos de solo lectura, credenciales de git no persistidas y
 # acciones fijadas por SHA de commit (la etiqueta va en el comentario).
 name: CI
@@ -31,14 +41,19 @@ concurrency:
 
 jobs:
   node:
-    name: Node ${{ matrix.node }} · verify
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    name: Node ${{ matrix.node }} · ${{ matrix.os }} · verify
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # engines declara ">=20.10.0": se prueba cada linea LTS que cubre.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+        # engines declara ">=20.10.0": se prueba cada linea LTS que cubre en
+        # Linux; en Windows y macOS, el minimo y la ultima.
         node: ['20', '22', '24']
+        exclude:
+          - { os: windows-latest, node: '22' }
+          - { os: macos-latest, node: '22' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,12 +68,13 @@ jobs:
         run: npm run verify
 
   package:
-    name: Paquete npm · Node ${{ matrix.node }} · pack + instalacion limpia
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    name: Paquete npm · Node ${{ matrix.node }} · ${{ matrix.os }} · pack + instalacion limpia
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         # El minimo que declara engines y el que usa release.yml para publicar.
         node: ['20', '24']
     steps:
@@ -77,8 +93,10 @@ jobs:
       # El tarball que acaba de pasar la prueba, para poder publicar a mano
       # exactamente ese archivo (la primera publicacion de un nombre nuevo no
       # puede ir por trusted publishing: npm exige que el paquete exista).
+      # Solo uno: el de Linux con Node 24, la combinacion con la que publica
+      # release.yml (y el nombre del artefacto no puede repetirse).
       - name: Guardar el tarball verificado
-        if: matrix.node == '24'
+        if: matrix.os == 'ubuntu-24.04' && matrix.node == '24'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sinfo-mcp-tarball
@@ -87,14 +105,19 @@ jobs:
           retention-days: 30
 
   sidecar:
-    name: Sidecar Python ${{ matrix.python }}
-    runs-on: ubuntu-24.04
+    name: Sidecar Python ${{ matrix.python }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # requires-python ">=3.10": el minimo y una version actual.
+        # requires-python ">=3.10": el minimo y una version actual en Linux;
+        # la actual en Windows y macOS.
+        os: [ubuntu-24.04]
         python: ['3.10', '3.13']
+        include:
+          - { os: windows-latest, python: '3.13' }
+          - { os: macos-latest, python: '3.13' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -140,10 +163,17 @@ jobs:
             echo "notes NO deberia resolver en Python 3.12"; exit 1
           fi
 
+  # El servidor encuentra `sinfo-mir` en el PATH y lo lanza (en Windows,
+  # `sinfo-mir.exe` en Scripts/): la frontera de procesos es lo que mas cambia
+  # entre plataformas.
   integration:
-    name: Servidor + sidecar
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    name: Servidor + sidecar · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
