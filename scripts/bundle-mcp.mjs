@@ -22,6 +22,7 @@ import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { isThirdParty, packageName } from './bundle-externals.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const mcp = join(root, 'packages/mcp');
@@ -31,20 +32,13 @@ const pkg = JSON.parse(readFileSync(join(mcp, 'package.json'), 'utf8'));
 const declared = new Set(Object.keys(pkg.dependencies ?? {}));
 const builtins = new Set(builtinModules);
 
-/** Nombre de paquete de un especificador: `a/b` -> `a`, `@s/a/b` -> `@s/a`. */
-const packageName = (specifier) => {
-  const parts = specifier.split('/');
-  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
-};
-
-/** Todo lo que no sea relativo ni `@sinfo/*` queda fuera del bundle. */
+/** Las librerias de terceros quedan fuera; lo propio (relativo, absoluto, `@sinfo/*`) se incrusta. */
 const externalize = {
   name: 'externalize-third-party',
   setup(b) {
-    b.onResolve({ filter: /^[^./]/ }, (args) => {
-      if (args.path.startsWith('@sinfo/')) return undefined; // se incrusta
-      return { path: args.path, external: true };
-    });
+    b.onResolve({ filter: /.*/ }, (args) =>
+      isThirdParty(args.path) ? { path: args.path, external: true } : undefined,
+    );
   },
 };
 

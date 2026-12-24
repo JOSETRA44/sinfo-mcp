@@ -23,7 +23,8 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['packages/*/src/**/*.test.ts', 'packages/*/test/**/*.test.ts'],
+    // scripts/: la logica de empaquetado que se puede probar sin ejecutarla.
+    include: ['packages/*/src/**/*.test.ts', 'packages/*/test/**/*.test.ts', 'scripts/**/*.test.mjs'],
     environment: 'node',
     coverage: {
       provider: 'v8',
