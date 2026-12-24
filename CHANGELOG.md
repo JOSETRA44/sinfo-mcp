@@ -2,6 +2,37 @@
 
 ## Sin publicar
 
+### `import_audio` sin sidecar medido con verdad de referencia; `beat` sigue por defecto (2026-12-24)
+
+Banco nuevo `npm run bench:gaps` (`scripts/gap-bench.mjs`): sintetiza melodías monofónicas con alturas, ataques, duraciones y silencios conocidos (seno, flauta, violín con vibrato, bajo pulsado y piano con decaimiento; 60–140 negras por minuto), las pasa por la cadena de `import_audio` sin sidecar (YIN, `bpm` declarado) y compara la partitura con cada `gapPolicy`. Regla y criterio fijados antes de medir; informe con tablas en [`docs/experimentos/2026-12-24-gappolicy-sin-sidecar.md`](docs/experimentos/2026-12-24-gappolicy-sin-sidecar.md). El banco sellado corre en la suite como regresión (`scripts/gap-bench.test.mjs`, ~6 s); no se versiona ningún WAV.
+
+- **Resultado (8 casos):** altura y ataques al 100 % con las tres políticas. Silencios falsos: `measured` 10, `beat` 0, `legato` 0. Silencios reales de un pulso o más borrados: `measured` 0/8, `beat` 0/8, `legato` 8/8. **`beat` se mantiene por defecto** según el criterio prefijado. Su coste, medido: borra los silencios reales de menos de un pulso (corcheas staccato, 6/6).
+- **Corrección:** `beat` recortaba a medio pulso un silencio real de un pulso que empezaba a contratiempo (corchea en la parte, silencio de negra desde su «y»), contra lo que promete. Ahora un hueco medido de un pulso o más nunca baja de un pulso. Regresión en `gaps.test.ts` y en el banco.
+- Límites: audio sintético, solo el camino sin sidecar, tempo declarado. La prueba con una canción real sigue pendiente.
+
+### Probado en Windows y macOS, no solo en Linux (2026-12-23)
+
+El CI corre ahora `npm run verify`, `npm run verify:package` (instalación limpia del tarball), las pruebas del sidecar y la integración servidor + sidecar también en `windows-latest` y `macos-latest`; la tabla del README dice qué versión corre dónde. Errores de portabilidad corregidos en la raíz:
+
+- **Sidecar en Windows: el JSON salía en la página de códigos de la consola, no en UTF-8.** Python codifica stdout por tubería con cp1252 en Windows y el servidor lee UTF-8: una ruta con tildes (`C:\Users\José\…`, de donde cuelga la caché) llegaba corrompida y el archivo de resultado no se encontraba, y un carácter fuera de cp1252 (`曲.wav`) tumbaba el proceso a mitad del JSON. `sinfo-mir` fuerza ahora UTF-8 en stdout. Regresión en `sidecar/tests/test_cli.py` (reproduce Windows en cualquier sistema con `PYTHONIOENCODING=cp1252`).
+- **`verify:package` en Windows:** lanzaba con `node` el `.bin/sinfo-mcp` sin extensión, que en Windows es un script de sh (npm crea lanzadores `.cmd`, no enlaces); ahora usa `sinfo-mcp.cmd`, como `npx` y los clientes MCP. Daba por «dentro del repositorio» la carpeta temporal cuando estaba en otra unidad (`D:` frente a `C:`), y partía en dos las rutas con espacios al pasarlas a `npm.cmd`.
+- **`npm pack` fallaba en Windows** (visto en el CI): el plugin de esbuild que deja fuera las librerías de terceros las reconocía como «todo lo que no empiece por `.` ni `/`», y en Windows los entry points son `D:\…\cli.ts`: los marcaba externos y esbuild abortaba («The entry point … cannot be marked as external»). La decisión vive ahora en `scripts/bundle-externals.mjs`, reconoce rutas absolutas de los dos sistemas y tiene su regresión con rutas de Windows (`scripts/bundle-externals.test.mjs`, sin necesitar Windows). El bundle de Linux sale idéntico byte a byte.
+- **Saltos de línea:** `.gitattributes` fija LF. Con el `core.autocrlf=true` habitual en Windows, el clon convertía a CRLF la skill y el README, las pruebas que los leen dejaban de reconocerlos y un `npm pack` hecho desde Windows publicaría la skill con CRLF.
+- Las pruebas del sidecar vaciaban el entorno del proceso hijo, y en Windows Python no arranca sin `SYSTEMROOT`.
+
+### Listo para publicarse en npm como un solo paquete (2026-12-20)
+
+Hasta ahora `sinfo-mcp` no se podía instalar desde npm aunque se publicara: dependía de ocho paquetes `@sinfo/*` que no existen en npm (y el scope `@sinfo` es de otra persona). Medido: el tarball anterior, instalado en una carpeta limpia, fallaba con `E404 '@sinfo/core@0.1.0' is not in this registry`.
+
+- **Un solo paquete.** `scripts/bundle-mcp.mjs` incrusta con esbuild los `@sinfo/*` dentro de `sinfo-mcp` (`bundle/`) al empaquetar; las librerías de terceros (SDK de MCP, zod, midi-file, spessasynth_core, Verovio) siguen siendo dependencias normales. El empaquetado falla si queda una importación a `@sinfo/*` o una librería que `sinfo-mcp` no declara. Tarball: 7 archivos, unos 120 kB; instalado, unos 63 MB de `node_modules` (30 de Verovio).
+- **Sin `postinstall`.** El anterior (`node ../../scripts/postinstall.mjs || true`) apuntaba, dentro del paquete publicado, a una ruta que no existe, y el `|| true` lo habría ocultado. Además nadie lo veía: npm 7+ oculta la salida de los scripts de instalación salvo con `--foreground-scripts` (comprobado con `npm ci`). Se elimina; lo sustituye `sinfo-mcp --help` (y `--version`), que da los mismos pasos cuando se piden.
+- **Prueba del paquete real:** `npm run verify:package` empaqueta, instala el tarball en una carpeta temporal fuera del repositorio, comprueba que no aparece ningún `@sinfo/*`, habla MCP a mano con el ejecutable instalado (34 herramientas) y pasa la prueba de humo, que ahora exporta también SVG y WAV. Lo repite el CI en Node 20 y 24 (job `package`).
+- **Publicación preparada, no hecha:** `release.yml` publica en npm por *trusted publishing* (OIDC, con procedencia) al empujar una etiqueta `v<versión>`, tras repetir `verify` y `verify:package`. `npm run check:version` comprueba que la versión coincide en los 38 sitios que la llevan, y con la etiqueta al publicar.
+- `package.json` de `sinfo-mcp` declara `repository` (npm lo exige para la procedencia), `engines`, `homepage` y `bugs`. La librería se puede importar (`import { createServer } from 'sinfo-mcp'`), pero **sin tipos**: el bundle no trae `.d.ts`.
+- **Corrección:** `import_midi`, `import_audio` y `transcribe_requantize` exigían `key` y `timeSignature` por esquema aunque el código los trata como opcionales, así que por MCP rechazaban cualquier llamada que no se los inventara. Visto al probar el paquete instalado; ahora basta con la ruta.
+
+Sin verificar: la instalación desde el registro de npm de verdad (solo desde el tarball). macOS y Windows, que aquí figuraban sin probar, los cubre ahora el CI (sección anterior).
+
 ### Notas con su duración de verdad: menos silencios que nadie tocó (2026-12-12)
 
 Medido con la intro real de 20 s transcrita el 2026-12-11 (Basic Pitch y Beat This!, 112 negras por minuto): la partitura tenía **más silencios (165) que notas (118 ataques)**, 70 de ellos de semicorchea o menos. No eran pausas de la música. Un transcriptor de audio corta cada nota cuando su sonido decae, mucho antes de que el músico la suelte: el 78 % de las notas medían media parte o menos. Un bajo que toca negras salía como corchea con puntillo y silencio de semicorchea, compás tras compás.

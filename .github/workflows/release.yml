@@ -1,0 +1,92 @@
+# Publicacion de sinfo-mcp en npm.
+#
+# Se dispara SOLO al empujar una etiqueta v<version> (p. ej. v0.1.0). Nada mas
+# la lanza: ni los push a main ni los pull requests.
+#
+# Autenticacion: trusted publishing de npm (OIDC). No hay ningun token en los
+# secretos del repositorio; npm confia en este workflow concreto, de este
+# repositorio, porque asi se configura en npmjs.com. Pasos en el PR que lo
+# introdujo. En el trusted publisher:
+#   - «Environment» VACIO: este trabajo no declara `environment`;
+#   - permitir `npm publish` directo (desde sept. 2026 una configuracion
+#     nueva solo permite `npm stage publish` si no se marca).
+# npm solo deja configurar el trusted publisher de un paquete que YA existe:
+# la primera version de un nombre nuevo se publica a mano (ver el PR).
+#
+# Antes de publicar se repite todo lo que garantiza que el paquete sirve:
+#   - la etiqueta coincide con la version y la version es coherente en todos
+#     los sitios que la llevan (scripts/check-version.mjs);
+#   - `npm run verify` (tipos, tests, arquitectura, humo);
+#   - `npm run verify:package` (pack + instalacion limpia + sesion MCP).
+# Si algo falla, no se publica nada.
+#
+# El registro MCP (server.json) NO se publica aqui: se hace a mano despues de
+# que el paquete exista en npm, porque el registro comprueba que existe.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-npm
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publicar sinfo-mcp en npm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # OIDC para trusted publishing y procedencia
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Node 24 trae npm 11, que es el que sabe publicar por OIDC (hace falta
+      # npm >= 11.5.1; con uno anterior npm publica sin autenticar y responde
+      # con un 404 enganoso, como paso en wacon).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          # Recomendacion de npm para publicar: nunca cache en una release.
+          package-manager-cache: false
+      - name: npm admite trusted publishing (>= 11.5.1)
+        run: |
+          node --version
+          npm --version
+          node -e "
+            const [a, b, c] = process.argv[1].split('.').map(Number);
+            if (a < 11 || (a === 11 && (b < 5 || (b === 5 && c < 1)))) {
+              console.error('npm ' + process.argv[1] + ' no publica por OIDC: hace falta >= 11.5.1');
+              process.exit(1);
+            }
+          " "$(npm --version)"
+      - name: La etiqueta coincide con la version, coherente en todo el repo
+        run: node scripts/check-version.mjs "$GITHUB_REF_NAME"
+      - run: npm ci
+      - name: Verificar (tipos + tests + arquitectura + humo)
+        run: npm run verify
+      - name: Paquete instalado en limpio fuera del repo y sesion MCP
+        run: npm run verify:package
+      # Si la version ya esta en npm (p. ej. la primera, publicada a mano), no
+      # se intenta de nuevo: npm lo rechazaria. Se avisa, no se calla.
+      - name: ¿La version ya esta publicada?
+        id: published
+        run: |
+          version="$(node -p "require('./packages/mcp/package.json').version")"
+          if npm view "sinfo-mcp@${version}" version >/dev/null 2>&1; then
+            echo "::warning::sinfo-mcp@${version} ya esta en npm; no se vuelve a publicar."
+            echo "already=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publicar (bundle en prepack, con procedencia)
+        if: steps.published.outputs.already == 'false'
+        run: npm publish -w sinfo-mcp --access public --provenance

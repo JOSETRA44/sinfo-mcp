@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { DEFAULT_SOUNDFONT, type DownloadResult, downloadSoundfont } from '@sinfo/render';
-import { createServer } from './server.js';
+import { createServer, SERVER_NAME, SERVER_VERSION } from './server.js';
 
 /**
  * Arranque por stdio.
@@ -22,6 +22,14 @@ export async function runStdioServer(): Promise<void> {
  * de salida. Sin argumentos es el servidor stdio, como siempre.
  */
 export function startFromCommandLine(argv: readonly string[] = process.argv.slice(2)): void {
+  if (argv[0] === '--version' || argv[0] === '-v') {
+    process.stdout.write(`${SERVER_VERSION}\n`);
+    return;
+  }
+  if (argv[0] === '--help' || argv[0] === '-h' || argv[0] === 'help') {
+    process.stdout.write(`${helpText()}\n`);
+    return;
+  }
   if (argv[0] === 'soundfont') {
     soundfontCommand().catch((error: unknown) => {
       process.stderr.write(`[sinfo-mcp] ${error instanceof Error ? error.message : String(error)}\n`);
@@ -33,6 +41,36 @@ export function startFromCommandLine(argv: readonly string[] = process.argv.slic
     process.stderr.write(`[sinfo-mcp] fallo al arrancar: ${String(error)}\n`);
     process.exitCode = 1;
   });
+}
+
+/**
+ * Ayuda de `sinfo-mcp --help`.
+ *
+ * Sustituye al aviso que antes daba el `postinstall`, que se elimino: dentro
+ * del paquete publicado apuntaba a una ruta inexistente, y npm 7+ oculta la
+ * salida de los scripts de instalacion, asi que nadie lo leia. El paquete no
+ * ejecuta nada al instalarse (un script de instalacion es justo lo que se
+ * vigila en los ataques de cadena de suministro); los pasos se piden aqui.
+ */
+export function helpText(): string {
+  return [
+    `${SERVER_NAME} ${SERVER_VERSION}: servidor MCP para componer musica (stdio).`,
+    '',
+    'Uso:',
+    `  ${SERVER_NAME}              arranca el servidor MCP por stdio (lo lanza tu cliente MCP)`,
+    `  ${SERVER_NAME} soundfont    descarga el SoundFont General MIDI libre para el WAV (23,7 MB)`,
+    `  ${SERVER_NAME} --version    imprime la version`,
+    `  ${SERVER_NAME} --help       esta ayuda`,
+    '',
+    'Registro en Claude Code (instalado con npm install -g sinfo-mcp):',
+    `  claude mcp add sinfo -- ${SERVER_NAME}`,
+    '',
+    'Skill para que el agente sepa usarlo (no se instala sola, a proposito):',
+    '  npx skills add JOSETRA44/sinfo-mcp@sinfo-mcp',
+    '',
+    'Transcripcion polifonica y audio comprimido: sidecar de Python opcional (sinfo-mir).',
+    '  https://github.com/JOSETRA44/sinfo-mcp/blob/main/sidecar/README.md',
+  ].join('\n');
 }
 
 /**

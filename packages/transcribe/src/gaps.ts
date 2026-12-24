@@ -17,7 +17,8 @@ import { Duration, invalid } from '@sinfo/core';
  * - `beat`: cada nota se alarga hasta el final de SU pulso, o hasta el ataque
  *   siguiente si llega antes. Desaparecen los silencios mas cortos que un
  *   pulso que solo eran la cola perdida de la nota; un silencio que ocupa un
- *   pulso entero o mas se conserva, porque eso si suele ser una pausa. Es lo
+ *   pulso entero o mas se conserva —sin bajar de un pulso, aunque empiece a
+ *   contratiempo—, porque eso si suele ser una pausa. Es lo
  *   que hace un copista: nadie escribe "semicorchea y silencio de semicorchea"
  *   cuando oye una corchea.
  * - `legato`: ademas, cada nota se alarga hasta el ataque siguiente si el
@@ -78,6 +79,12 @@ export function fillGaps<T extends GapNote>(
     let target = endOfBeat(end, beat);
     if (policy === 'legato' && next !== undefined && !next.minus(end).greaterThan(maxLegatoGap)) {
       target = next;
+    } else if (next !== undefined && !next.minus(end).lessThan(beat)) {
+      // Un hueco de un pulso o mas es un silencio que se conserva, tambien
+      // cuando empieza a contratiempo: una corchea en la parte y un silencio
+      // de negra desde su "y" no puede quedar en negra y silencio de corchea.
+      const keep = next.minus(beat);
+      if (keep.lessThan(target)) target = keep;
     }
     if (next !== undefined && next.lessThan(target)) target = next;
     return target.greaterThan(end) ? { ...note, duration: target.minus(note.position) } : note;

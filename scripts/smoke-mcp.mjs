@@ -12,6 +12,11 @@
  * Variables:
  *   SINFO_SMOKE_EXPECT_SIDECAR=1  exige que mir_status vea el sidecar de Python
  *                                 (lo usa el CI tras instalarlo).
+ *   SINFO_SMOKE_PACKAGE_DIR=<dir> prueba el paquete npm INSTALADO en <dir>
+ *                                 (node_modules/sinfo-mcp) en vez del `dist`
+ *                                 del repositorio: su bundle, su enlace de bin
+ *                                 y sus dependencias. Lo usa
+ *                                 scripts/verify-package.mjs.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -22,12 +27,31 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const dist = join(root, 'packages/mcp/dist');
+const packageDir = process.env.SINFO_SMOKE_PACKAGE_DIR;
+const dist = packageDir === undefined ? join(root, 'packages/mcp/dist') : join(packageDir, 'bundle');
 const cli = join(dist, 'cli.js');
 const index = join(dist, 'index.js');
+// El catalogo esperado sale del mismo codigo que se prueba: el `dist` del
+// repositorio, o la libreria del paquete instalado (bundle/index.js).
+const catalog = packageDir === undefined ? join(dist, 'tools/index.js') : index;
+// Enlace de bin: el que creo npm al instalar, o uno hecho aqui para el repo.
+// En Windows npm no crea enlaces sino lanzadores, y el que usan `npx` y los
+// clientes MCP es `sinfo-mcp.cmd` (el `sinfo-mcp` sin extension es un script
+// de sh que node no puede ejecutar).
+const windows = process.platform === 'win32';
+const npmBin =
+  packageDir === undefined ? undefined : join(packageDir, '..', '.bin', windows ? 'sinfo-mcp.cmd' : 'sinfo-mcp');
 
 if (!existsSync(cli)) {
-  console.error(`[smoke] falta ${cli}: compila antes con "npm run build".`);
+  console.error(
+    packageDir === undefined
+      ? `[smoke] falta ${cli}: compila antes con "npm run build".`
+      : `[smoke] falta ${cli}: el paquete instalado no trae su bundle.`,
+  );
+  process.exit(1);
+}
+if (npmBin !== undefined && !existsSync(npmBin)) {
+  console.error(`[smoke] falta ${npmBin}: npm no creo el enlace de bin al instalar.`);
   process.exit(1);
 }
 
@@ -41,11 +65,16 @@ const check = (condition, message) => {
   }
 };
 
-/** Abre una sesion MCP contra `entry` lanzado con node. */
+/**
+ * Abre una sesion MCP contra `entry` lanzado con node, o contra el lanzador
+ * `.cmd` de npm tal cual (el SDK lo arranca con cross-spawn, como en Windows
+ * lo arrancaria cualquier cliente MCP).
+ */
 async function connect(entry) {
+  const launcher = entry.toLowerCase().endsWith('.cmd');
   const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [entry],
+    command: launcher ? entry : process.execPath,
+    args: launcher ? [] : [entry],
     env: {
       ...process.env,
       SINFO_OUT_DIR: join(work, 'out'),
@@ -68,12 +97,15 @@ async function call(client, name, args) {
 }
 
 try {
-  const { ALL_TOOLS } = await import(pathToFileURL(join(dist, 'tools/index.js')).href);
+  const { ALL_TOOLS } = await import(pathToFileURL(catalog).href);
   const expected = ALL_TOOLS.map((tool) => tool.name).sort();
 
   // 1. Por el enlace de `bin`, que es como lo lanza `npx sinfo-mcp`.
-  const link = join(work, 'sinfo-mcp');
-  symlinkSync(cli, link);
+  let link = npmBin;
+  if (link === undefined) {
+    link = join(work, 'sinfo-mcp');
+    symlinkSync(cli, link);
+  }
   const client = await connect(link);
 
   const info = client.getServerVersion();
@@ -113,6 +145,19 @@ try {
     check(header === 'MThd', `el archivo exportado es MIDI (cabecera ${JSON.stringify(header)})`);
   }
 
+  // SVG (Verovio, WebAssembly) y WAV (spessasynth_core): las dos librerias
+  // pesadas de terceros que el paquete instalado tiene que resolver solo.
+  for (const [format, magic] of [
+    ['svg', '<svg'],
+    ['wav', 'RIFF'],
+  ]) {
+    const out = await call(client, 'export', { scoreId, format });
+    const path = typeof out.path === 'string' ? out.path : undefined;
+    const ok = path !== undefined && existsSync(path);
+    const head = ok ? readFileSync(path).subarray(0, 4096).toString('latin1') : '';
+    check(ok && head.includes(magic), `export ${format} deja un archivo valido (${path})`);
+  }
+
   // 3. Estado de la entrada de audio, y del sidecar si el CI lo instalo.
   const status = await call(client, 'mir_status', {});
   const audio = status.sources?.find((source) => source.kind === 'audio');
@@ -125,9 +170,9 @@ try {
 
   await client.close();
 
-  // 4. Compatibilidad: `node dist/index.js` sigue arrancando.
+  // 4. Compatibilidad: `node dist/index.js` (o `bundle/index.js`) sigue arrancando.
   const legacy = await connect(index);
-  check(legacy.getServerVersion()?.name === 'sinfo-mcp', 'node dist/index.js sigue arrancando');
+  check(legacy.getServerVersion()?.name === 'sinfo-mcp', `node ${index} sigue arrancando`);
   await legacy.close();
 
   // 5. Importar la libreria desde un programa que tambien se llama index.js
@@ -152,7 +197,8 @@ try {
   failures.push(String(error?.stack ?? error));
   console.error(`[smoke] FALLO ${String(error?.stack ?? error)}`);
 } finally {
-  rmSync(work, { recursive: true, force: true });
+  // Reintentos: en Windows un proceso recien cerrado puede retener la carpeta.
+  rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
 
 if (failures.length > 0) {

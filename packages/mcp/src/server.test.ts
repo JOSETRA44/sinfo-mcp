@@ -94,6 +94,28 @@ describe('registro de herramientas', () => {
   });
 });
 
+describe('parametros opcionales de importacion', () => {
+  // key y timeSignature se declararon sin .optional(): el codigo los trataba
+  // como opcionales, pero el esquema los exigia y import_midi/import_audio
+  // rechazaban por validacion cualquier llamada que no los inventara.
+  // Visto al probar el paquete instalado (2026-12-20).
+  it('import_midi, import_audio y transcribe_requantize no exigen tonalidad ni compas', async () => {
+    const { tools } = await client.listTools();
+    const required = (name: string) => tools.find((t) => t.name === name)?.inputSchema.required ?? [];
+    for (const name of ['import_midi', 'import_audio', 'transcribe_requantize']) {
+      expect(required(name), name).not.toContain('key');
+      expect(required(name), name).not.toContain('timeSignature');
+    }
+    expect(required('import_midi')).toEqual(['path']);
+    expect(required('import_audio')).toEqual(['path']);
+  });
+
+  it('import_audio con solo la ruta llega al motor y no se queda en la validacion', async () => {
+    const error = await callExpectingError('import_audio', { path: '/no/existe/grabacion.wav' });
+    expect(error.code).not.toBe('SCHEMA_VALIDATION');
+  });
+});
+
 describe('flujo de composicion completo', () => {
   it('crear, anadir partes, escribir y exportar', async () => {
     const created = await call<{ scoreId: string }>('score_create', {

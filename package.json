@@ -17,12 +17,17 @@
     "typecheck": "tsc --build --force && tsc -p tsconfig.test.json",
     "arch": "depcruise \"packages/*/src/**/*.ts\" --config .dependency-cruiser.cjs",
     "smoke": "node scripts/smoke-mcp.mjs",
+    "bench:gaps": "node scripts/gap-bench.mjs",
+    "bundle": "node scripts/bundle-mcp.mjs",
+    "verify:package": "node scripts/verify-package.mjs",
+    "check:version": "node scripts/check-version.mjs",
     "soundfont": "node packages/mcp/dist/cli.js soundfont",
-    "verify": "npm run typecheck && npm run test && npm run arch && npm run smoke"
+    "verify": "npm run check:version && npm run typecheck && npm run test && npm run arch && npm run smoke"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "dependency-cruiser": "^16.10.0",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^4.1.10"
   }

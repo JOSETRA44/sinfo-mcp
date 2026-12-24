@@ -209,7 +209,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _utf8_streams() -> None:
+    """El JSON de stdout sale SIEMPRE en UTF-8, sea cual sea la consola.
+
+    Python codifica stdout con la codificacion del sistema cuando es una
+    tuberia: UTF-8 en Linux y macOS, pero cp1252 (u otra pagina de codigos) en
+    Windows. El lado TypeScript lee UTF-8, asi que en Windows una ruta con
+    tildes (`C:\\Users\\José\\...`, la cache entera cuelga de ahi) llegaba
+    corrompida y el archivo de resultado no se encontraba, y un caracter fuera
+    de la pagina de codigos (`曲.wav`) tumbaba el proceso con
+    UnicodeEncodeError antes de escribir el JSON.
+    """
+    for stream, errors in ((sys.stdout, "strict"), (sys.stderr, "backslashreplace")):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors=errors)
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_streams()
     parser = build_parser()
     args = parser.parse_args(argv)
     handler: Callable[[argparse.Namespace], dict[str, Any]] = args.handler
