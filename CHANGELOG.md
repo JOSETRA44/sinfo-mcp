@@ -2,6 +2,14 @@
 
 ## Sin publicar
 
+### `import_audio` sin sidecar medido con verdad de referencia; `beat` sigue por defecto (2026-12-24)
+
+Banco nuevo `npm run bench:gaps` (`scripts/gap-bench.mjs`): sintetiza melodías monofónicas con alturas, ataques, duraciones y silencios conocidos (seno, flauta, violín con vibrato, bajo pulsado y piano con decaimiento; 60–140 negras por minuto), las pasa por la cadena de `import_audio` sin sidecar (YIN, `bpm` declarado) y compara la partitura con cada `gapPolicy`. Regla y criterio fijados antes de medir; informe con tablas en [`docs/experimentos/2026-12-24-gappolicy-sin-sidecar.md`](docs/experimentos/2026-12-24-gappolicy-sin-sidecar.md). El banco sellado corre en la suite como regresión (`scripts/gap-bench.test.mjs`, ~6 s); no se versiona ningún WAV.
+
+- **Resultado (8 casos):** altura y ataques al 100 % con las tres políticas. Silencios falsos: `measured` 10, `beat` 0, `legato` 0. Silencios reales de un pulso o más borrados: `measured` 0/8, `beat` 0/8, `legato` 8/8. **`beat` se mantiene por defecto** según el criterio prefijado. Su coste, medido: borra los silencios reales de menos de un pulso (corcheas staccato, 6/6).
+- **Corrección:** `beat` recortaba a medio pulso un silencio real de un pulso que empezaba a contratiempo (corchea en la parte, silencio de negra desde su «y»), contra lo que promete. Ahora un hueco medido de un pulso o más nunca baja de un pulso. Regresión en `gaps.test.ts` y en el banco.
+- Límites: audio sintético, solo el camino sin sidecar, tempo declarado. La prueba con una canción real sigue pendiente.
+
 ### Probado en Windows y macOS, no solo en Linux (2026-12-23)
 
 El CI corre ahora `npm run verify`, `npm run verify:package` (instalación limpia del tarball), las pruebas del sidecar y la integración servidor + sidecar también en `windows-latest` y `macos-latest`; la tabla del README dice qué versión corre dónde. Errores de portabilidad corregidos en la raíz:

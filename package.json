@@ -17,6 +17,7 @@
     "typecheck": "tsc --build --force && tsc -p tsconfig.test.json",
     "arch": "depcruise \"packages/*/src/**/*.ts\" --config .dependency-cruiser.cjs",
     "smoke": "node scripts/smoke-mcp.mjs",
+    "bench:gaps": "node scripts/gap-bench.mjs",
     "bundle": "node scripts/bundle-mcp.mjs",
     "verify:package": "node scripts/verify-package.mjs",
     "check:version": "node scripts/check-version.mjs",

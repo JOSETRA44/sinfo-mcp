@@ -38,6 +38,29 @@ describe('fillGaps', () => {
     expect(lengths(fillGaps(notes, 'beat', { beat: QUARTER }))).toEqual([1, 1]);
   });
 
+  it('beat conserva entero un silencio de un pulso que empieza a contratiempo', () => {
+    // Regresion medida el 2026-12-24 (banco scripts/gap-bench.mjs, caso F):
+    // corchea en el tiempo 2, silencio de negra desde su "y" y corchea en la
+    // "y" del 3. Antes la corchea se alargaba hasta el final de su pulso y el
+    // silencio real de un pulso quedaba en silencio de corchea.
+    const notes = [note(0, 1), note(1, 0.5), note(2.5, 0.5)];
+    const filled = fillGaps(notes, 'beat', { beat: QUARTER });
+    expect(lengths(filled)).toEqual([1, 0.5, 0.5]);
+  });
+
+  it('beat recorta la cola de un hueco largo pero lo deja en un pulso como minimo', () => {
+    // Nota medida en 0,625 pulsos y siguiente ataque en 1,5: el hueco no llega
+    // a un pulso y la nota completa el suyo. Con nota de 0,5 y siguiente en
+    // 2,25, el hueco de 1,75 queda en 1,25: se recorta la cola, pero un
+    // silencio medido de un pulso o mas sigue siendolo.
+    expect(lengths(fillGaps([note(0, 0.6), note(1.5, 0.5)], 'beat', { beat: QUARTER }))).toEqual([
+      1, 0.5,
+    ]);
+    expect(lengths(fillGaps([note(0, 0.5), note(2.25, 0.5)], 'beat', { beat: QUARTER }))).toEqual([
+      1, 0.75,
+    ]);
+  });
+
   it('beat se para en el ataque siguiente aunque caiga dentro del pulso', () => {
     // Dos corcheas cortadas: la primera llega hasta la segunda, no mas alla.
     const notes = [note(0, 0.25), note(0.5, 0.25)];
